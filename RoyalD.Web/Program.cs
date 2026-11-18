@@ -380,15 +380,34 @@ if (args.Length > 0 && args[0] == "--import-batch")
         }
 
         // 2. Sales Bills
-        var billFile = Directory.GetFiles(dataDir, "*บิลขาย*").FirstOrDefault();
-        if (billFile != null)
+        var billFiles = Directory.GetFiles(dataDir, "*บิล*.csv")
+            .Concat(Directory.GetFiles(dataDir, "*sales*.csv"))
+            .Distinct()
+            .OrderBy(f => f)
+            .ToList();
+
+        if (billFiles.Count == 0)
         {
-            Console.WriteLine($"[2/4] Importing Sales Bills from: {Path.GetFileName(billFile)}");
-            using var fs = File.OpenRead(billFile);
-            var preview = await importer.PreviewSalesBillAsync(fs, "1.9.69-6.11.69", isCurrentMonth: true, fileName: Path.GetFileName(billFile));
-            Console.WriteLine($" -> Preview: TotalRows={preview.TotalRows}, New={preview.NewCount}, Changed={preview.DuplicateChangedCount}, Same={preview.DuplicateSameCount}, MaxDate={preview.LatestDate:dd/MM/yyyy}");
-            var (ins, upd, skip, maxDate) = await importer.ConfirmImportSalesBillAsync(preview.PreviewId, updateDuplicates: true);
-            Console.WriteLine($" -> Sales Bills Done: Inserted={ins}, Updated={upd}, Skipped={skip}, LatestDate={maxDate:dd/MM/yyyy}");
+            billFiles = Directory.GetFiles(dataDir, "*.csv")
+                .Where(f => !Path.GetFileName(f).Contains("ลูกค้า") && !Path.GetFileName(f).Contains("ลูกหนี้") && !Path.GetFileName(f).Contains("รับเงิน"))
+                .OrderBy(f => f)
+                .ToList();
+        }
+
+        if (billFiles.Count > 0)
+        {
+            int fileIdx = 0;
+            foreach (var bFile in billFiles)
+            {
+                fileIdx++;
+                Console.WriteLine($"[2/4] Importing Sales Bills ({fileIdx}/{billFiles.Count}) from: {Path.GetFileName(bFile)}");
+                using var fs = File.OpenRead(bFile);
+                string sourceMonth = Path.GetFileNameWithoutExtension(bFile);
+                var preview = await importer.PreviewSalesBillAsync(fs, sourceMonth, isCurrentMonth: true, fileName: Path.GetFileName(bFile));
+                Console.WriteLine($" -> Preview: TotalRows={preview.TotalRows}, New={preview.NewCount}, Changed={preview.DuplicateChangedCount}, Same={preview.DuplicateSameCount}, MaxDate={preview.LatestDate:dd/MM/yyyy}");
+                var (ins, upd, skip, maxDate) = await importer.ConfirmImportSalesBillAsync(preview.PreviewId, updateDuplicates: true);
+                Console.WriteLine($" -> Sales Bills Done: Inserted={ins}, Updated={upd}, Skipped={skip}, LatestDate={maxDate:dd/MM/yyyy}");
+            }
         }
         else
         {
