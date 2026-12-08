@@ -21,14 +21,14 @@ class Program
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 
-        string dataDir = @"F:\อาร์ต\บิลขาย การ์ดลูกหนี้และการติดตามการชำระเงิน\ข้อมูล 17.11.69\17.11.69";
-        string custFile = Path.Combine(dataDir, "ข้อมูลลูกค้า 16.11.69.XLS");
-        string billFile = Path.Combine(dataDir, "บิลขาย1-17.11.69.csv");
-        string debtFile = Path.Combine(dataDir, "ลูกหนี้17.11.69.XLS");
-        string receiptFile = Path.Combine(dataDir, "รับเงิน1-17.11.69.XLS");
+        string dataDir = @"F:\อาร์ต\ข้อมูลฟอร์มใหม่ 29.8.69\7.12.69";
+        string custFile = Path.Combine(dataDir, "ข้อมูลลูกค้า ณ. 7.12.69.XLS");
+        string billFile = Path.Combine(dataDir, "บิลขาย 1.11.69-7.12.69.csv");
+        string debtFile = Path.Combine(dataDir, "ลูกหนี้ ณ. 7.12.69.XLS");
+        string receiptFile = Path.Combine(dataDir, "รับเงิน 1.11.69-7.12.69.XLS");
 
         Console.WriteLine("===============================================================");
-        Console.WriteLine("ROYAL-D COMPREHENSIVE BATCH DATA UPDATE - 17.11.69");
+        Console.WriteLine("ROYAL-D COMPREHENSIVE BATCH DATA UPDATE - 7.12.69");
         Console.WriteLine($"Folder:  {dataDir}");
         Console.WriteLine($"Cust:    {Path.GetFileName(custFile)} (Exists: {File.Exists(custFile)})");
         Console.WriteLine($"Bills:   {Path.GetFileName(billFile)} (Exists: {File.Exists(billFile)})");
@@ -63,23 +63,30 @@ class Program
             var importer = new ExcelImportService(db, NullLogger<ExcelImportService>.Instance);
 
             // ==========================================
-            // 1. UPDATE CUSTOMERS
+            // 1. UPDATE CUSTOMERS (IF FILE PRESENT)
             // ==========================================
-            Console.WriteLine($"\n[1/4] Importing Customers from '{Path.GetFileName(custFile)}'...");
-            using (var fs = File.OpenRead(custFile))
+            if (File.Exists(custFile))
             {
-                var (ins, upd, tot) = await importer.ImportCustomersAsync(fs, Path.GetFileName(custFile));
-                Console.WriteLine($"      -> Customers Result: Inserted={ins:N0}, Updated={upd:N0}, Total Processed={tot:N0}");
+                Console.WriteLine($"\n[1/4] Importing Customers from '{Path.GetFileName(custFile)}'...");
+                using (var fs = File.OpenRead(custFile))
+                {
+                    var (ins, upd, tot) = await importer.ImportCustomersAsync(fs, Path.GetFileName(custFile));
+                    Console.WriteLine($"      -> Customers Result: Inserted={ins:N0}, Updated={upd:N0}, Total Processed={tot:N0}");
+                }
+            }
+            else
+            {
+                Console.WriteLine($"\n[1/4] Customer file not found or not required, skipping explicit customer import.");
             }
 
             // ==========================================
-            // 2. UPDATE SALES BILLS (1-17 Nov)
+            // 2. UPDATE SALES BILLS (1 Nov - 7 Dec)
             // ==========================================
             Console.WriteLine($"\n[2/4] Importing Sales Bills from '{Path.GetFileName(billFile)}'...");
             HashSet<string> csvBillNos;
             using (var fs = File.OpenRead(billFile))
             {
-                var preview = await importer.PreviewSalesBillAsync(fs, "บิลขาย 1-17.11.69", isCurrentMonth: true, fileName: Path.GetFileName(billFile));
+                var preview = await importer.PreviewSalesBillAsync(fs, "บิลขาย 1.11.69-7.12.69", isCurrentMonth: true, fileName: Path.GetFileName(billFile));
                 Console.WriteLine($"      -> Preview: TotalRows={preview.TotalRows:N0}, TotalAmount={preview.TotalAmount:N2}, New={preview.NewCount:N0}, Changed={preview.DuplicateChangedCount:N0}, Same={preview.DuplicateSameCount:N0}, MaxDate={preview.LatestDate:dd/MM/yyyy}");
 
                 var (ins, upd, skip, maxDate) = await importer.ConfirmImportSalesBillAsync(preview.PreviewId, updateDuplicates: true);
@@ -87,11 +94,12 @@ class Program
                 csvBillNos = preview.Items.Select(b => b.BillNo).ToHashSet(StringComparer.OrdinalIgnoreCase);
             }
 
-            // Sync cancellations for November bills (1-17 Nov) not present in the CD export
+            // Sync cancellations for bills (1 Nov - 7 Dec) not present in the CD export
             var novStart = new DateTime(2026, 11, 1);
-            var novEnd = new DateTime(2026, 11, 17, 23, 59, 59);
+            var novEnd = new DateTime(2026, 12, 7, 23, 59, 59);
             var dbNovBills = await db.SalesBills.Where(b => b.BillDate >= novStart && b.BillDate <= novEnd).ToListAsync();
             int newlyCancelled = 0;
+            int newlyReactivated = 0;
             foreach (var b in dbNovBills)
             {
                 if (!csvBillNos.Contains(b.BillNo) && !b.IsCancelled)
@@ -99,15 +107,24 @@ class Program
                     b.IsCancelled = true;
                     b.CancelledBy = "ART";
                     b.CancelledDate = DateTime.UtcNow;
-                    b.CancelledReason = "ยกเลิกในระบบ CD (ไม่มีในรายงานบิลขาย 1-17.11.69)";
+                    b.CancelledReason = "ยกเลิกในระบบ CD (ไม่มีในรายงานบิลขาย 1.11.69-7.12.69)";
                     newlyCancelled++;
                     Console.WriteLine($"      -> Marked Cancelled: {b.BillNo} ({b.BillDate:dd/MM/yyyy}) Amt={b.TotalAmount:N2} Cust={b.CustomerName}");
                 }
+                else if (csvBillNos.Contains(b.BillNo) && b.IsCancelled)
+                {
+                    b.IsCancelled = false;
+                    b.CancelledBy = null;
+                    b.CancelledDate = null;
+                    b.CancelledReason = null;
+                    newlyReactivated++;
+                    Console.WriteLine($"      -> Reactivated Active Bill: {b.BillNo} ({b.BillDate:dd/MM/yyyy}) Amt={b.TotalAmount:N2} Cust={b.CustomerName}");
+                }
             }
-            if (newlyCancelled > 0)
+            if (newlyCancelled > 0 || newlyReactivated > 0)
             {
                 await db.SaveChangesAsync();
-                Console.WriteLine($"      -> Saved {newlyCancelled} cancelled November bills.");
+                Console.WriteLine($"      -> Saved {newlyCancelled} cancelled and {newlyReactivated} reactivated November bills.");
             }
 
             // ==========================================
@@ -121,7 +138,7 @@ class Program
             }
 
             // ==========================================
-            // 4. UPDATE RECEIPTS / MATCHING (1-17 Nov)
+            // 4. UPDATE RECEIPTS / MATCHING (1-19 Nov)
             // ==========================================
             Console.WriteLine($"\n[4/4] Matching Receipts from '{Path.GetFileName(receiptFile)}'...");
             using (var fs = File.OpenRead(receiptFile))
@@ -139,8 +156,8 @@ class Program
             db.AuditLogs.Add(new AuditLog
             {
                 Username = "ART",
-                Action = "BATCH_UPDATE_17.11.69",
-                Detail = $"Updated Customers from ข้อมูลลูกค้า 16.11.69.XLS, SalesBills from บิลขาย1-17.11.69.csv (Total: {csvBillNos.Count} bills), OutstandingDebts from ลูกหนี้17.11.69.XLS, Receipts from รับเงิน1-17.11.69.XLS.",
+                Action = "BATCH_UPDATE_7.12.69",
+                Detail = $"Updated Customers from ข้อมูลลูกค้า ณ. 7.12.69.XLS, SalesBills from บิลขาย 1.11.69-7.12.69.csv (Total: {csvBillNos.Count} bills), OutstandingDebts from ลูกหนี้ ณ. 7.12.69.XLS, Receipts from รับเงิน 1.11.69-7.12.69.XLS.",
                 IPAddress = "127.0.0.1",
                 CreatedAt = DateTime.UtcNow
             });

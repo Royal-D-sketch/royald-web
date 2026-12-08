@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -314,7 +315,7 @@ namespace RoyalD.Web.Services
                 if (tbl.Columns.Count > 7 && !string.IsNullOrWhiteSpace(row[7]?.ToString()))
                 {
                     string v7 = row[7].ToString()!.Trim();
-                    if (v7.Contains("/") || v7.StartsWith("R", StringComparison.OrdinalIgnoreCase) || v7.StartsWith("CN", StringComparison.OrdinalIgnoreCase) || v7.StartsWith("SO", StringComparison.OrdinalIgnoreCase) || v7.StartsWith("IV", StringComparison.OrdinalIgnoreCase) || v7.StartsWith("DN", StringComparison.OrdinalIgnoreCase))
+                    if (v7.StartsWith("#") || v7.Contains("/") || v7.StartsWith("R", StringComparison.OrdinalIgnoreCase) || v7.StartsWith("CN", StringComparison.OrdinalIgnoreCase) || v7.StartsWith("SO", StringComparison.OrdinalIgnoreCase) || v7.StartsWith("IV", StringComparison.OrdinalIgnoreCase) || v7.StartsWith("DN", StringComparison.OrdinalIgnoreCase))
                     {
                         billNo = v7;
                         billColIdx = 7;
@@ -327,7 +328,7 @@ namespace RoyalD.Web.Services
                     {
                         var v = row[c]?.ToString()?.Trim() ?? "";
                         if (string.IsNullOrEmpty(v)) continue;
-                        if (v.StartsWith("R", StringComparison.OrdinalIgnoreCase) || v.StartsWith("CN", StringComparison.OrdinalIgnoreCase) || v.StartsWith("SO", StringComparison.OrdinalIgnoreCase) || v.StartsWith("IV", StringComparison.OrdinalIgnoreCase) || v.StartsWith("DN", StringComparison.OrdinalIgnoreCase) || (v.Contains("/") && v.Split('/').Length == 2 && v.Length < 25))
+                        if (v.StartsWith("#") || v.StartsWith("R", StringComparison.OrdinalIgnoreCase) || v.StartsWith("CN", StringComparison.OrdinalIgnoreCase) || v.StartsWith("SO", StringComparison.OrdinalIgnoreCase) || v.StartsWith("IV", StringComparison.OrdinalIgnoreCase) || v.StartsWith("DN", StringComparison.OrdinalIgnoreCase) || (v.Contains("/") && v.Split('/').Length == 2 && v.Length < 25 && !string.IsNullOrWhiteSpace(v.Replace("/", ""))))
                         {
                             billNo = v;
                             billColIdx = c;
@@ -361,7 +362,7 @@ namespace RoyalD.Web.Services
                         var v = row[c]?.ToString()?.Trim() ?? "";
                         if (string.IsNullOrEmpty(v)) continue;
 
-                        var dt = ParseThaiDate(v);
+                        var dt = ParseThaiDate(row[c]);
                         if (dt != DateTime.MinValue && dt.Year >= 2000 && dt.Year <= 2100)
                         {
                             if (billDate == DateTime.MinValue)
@@ -394,6 +395,13 @@ namespace RoyalD.Web.Services
                         if (billDate > maxDate) maxDate = billDate;
                     }
 
+                    bool isReturnedCheque = billNo.TrimStart().StartsWith("#");
+                    var effectiveBillDate = billDate == DateTime.MinValue ? DateTime.Today : billDate;
+                    var effectiveCredit = isReturnedCheque ? 0 : credit;
+                    var effectiveDueDate = dueDate == DateTime.MinValue
+                        ? (effectiveCredit > 0 ? effectiveBillDate.AddDays(effectiveCredit) : effectiveBillDate)
+                        : dueDate;
+
                     list.Add(new OutstandingDebt
                     {
                         CustomerCode = currentCustCode.Length > 20 ? currentCustCode.Substring(0, 20) : currentCustCode,
@@ -401,12 +409,13 @@ namespace RoyalD.Web.Services
                         District = currentDistrict.Length > 200 ? currentDistrict.Substring(0, 200) : currentDistrict,
                         Province = currentProvince.Length > 200 ? currentProvince.Substring(0, 200) : currentProvince,
                         BillNo = billNo.Length > 200 ? billNo.Substring(0, 200) : billNo,
-                        BillDate = billDate == DateTime.MinValue ? DateTime.Today : billDate,
-                        DueDate = dueDate == DateTime.MinValue ? (credit > 0 ? (billDate == DateTime.MinValue ? DateTime.Today : billDate).AddDays(credit) : DateTime.Today) : dueDate,
+                        BillDate = effectiveBillDate,
+                        DueDate = effectiveDueDate,
                         OriginalAmount = amount,
                         RemainingAmount = amount,
-                        Credit = credit,
+                        Credit = effectiveCredit,
                         SalesRep = string.IsNullOrEmpty(rep) ? currentSalesRep : rep,
+                        Note = isReturnedCheque ? "เช็คคืน" : "",
                         Status = DebtStatus.Outstanding
                     });
                 }
@@ -463,11 +472,11 @@ namespace RoyalD.Web.Services
                 string colCust = tbl.Columns.Count > 3 ? row[3]?.ToString()?.Trim() ?? "" : "";
                 string colAmt = tbl.Columns.Count > 7 ? row[7]?.ToString()?.Trim() ?? "" : "";
 
-                var dt = ParseThaiDate(colDate);
+                var dt = ParseThaiDate(tbl.Columns.Count > 0 ? row[0] : null);
                 if (dt != DateTime.MinValue && dt.Year >= 2000 && dt.Year <= 2100)
                 {
                     currentReceiptDate = dt;
-                    currentReceiptDateStr = colDate;
+                    currentReceiptDateStr = dt.ToString("dd/MM/yyyy");
                     if (currentReceiptDate > maxDate) maxDate = currentReceiptDate;
                 }
 
@@ -1296,28 +1305,89 @@ namespace RoyalD.Web.Services
         // ==========================================
         public static DateTime ParseThaiDate(object? obj)
         {
-            string s = obj?.ToString() ?? "";
+            if (obj == null) return DateTime.MinValue;
+
+            if (obj is DateTime dt)
+            {
+                int y = dt.Year;
+                int m = dt.Month;
+                int d = dt.Day;
+                if (y > 2500) y -= 543;
+                else if (y < 100) y += 2000;
+                if (y > 2050 && y <= 2100) y -= 43;
+                try { return new DateTime(y, m, d); } catch { return dt; }
+            }
+
+            if (obj is double dVal && dVal > 30000 && dVal < 60000)
+            {
+                try
+                {
+                    var dtOa = DateTime.FromOADate(dVal);
+                    int y = dtOa.Year;
+                    int m = dtOa.Month;
+                    int d = dtOa.Day;
+                    if (y > 2500) y -= 543;
+                    else if (y < 100) y += 2000;
+                    if (y > 2050 && y <= 2100) y -= 43;
+                    return new DateTime(y, m, d);
+                }
+                catch { }
+            }
+
+            string s = obj.ToString() ?? "";
             if (string.IsNullOrWhiteSpace(s)) return DateTime.MinValue;
-            s = s.Trim();
+            s = s.Replace("\u00a0", " ").Trim();
+
             if (s.Contains("/"))
             {
                 var parts = s.Split('/');
                 if (parts.Length >= 3)
                 {
-                    if (int.TryParse(parts[0], out int d) && int.TryParse(parts[1], out int m) && int.TryParse(parts[2].Split(' ')[0], out int y))
+                    string p0 = parts[0].Trim();
+                    string p1 = parts[1].Trim();
+                    string p2 = parts[2].Split(' ')[0].Trim();
+
+                    if (int.TryParse(p0, out int d) && int.TryParse(p1, out int m) && int.TryParse(p2, out int y))
                     {
                         if (y > 2500) y -= 543;
                         else if (y < 100) y += 2000;
-                        if (y > 2050) y -= 43;
+                        if (y > 2050 && y <= 2100) y -= 43;
                         try { return new DateTime(y, m, d); } catch { }
                     }
                 }
             }
-            if (DateTime.TryParse(s, out var dt))
+
+            if (s.Contains("-"))
             {
-                if (dt.Year > 2500) dt = dt.AddYears(-543);
-                return dt;
+                var parts = s.Split('-');
+                if (parts.Length >= 3)
+                {
+                    string p0 = parts[0].Trim();
+                    string p1 = parts[1].Trim();
+                    string p2 = parts[2].Split(' ')[0].Trim();
+
+                    if (p0.Length == 4 && int.TryParse(p0, out int y) && int.TryParse(p1, out int m) && int.TryParse(p2, out int d))
+                    {
+                        if (y > 2500) y -= 543;
+                        else if (y > 2050 && y <= 2100) y -= 43;
+                        try { return new DateTime(y, m, d); } catch { }
+                    }
+                    else if (int.TryParse(p0, out int d2) && int.TryParse(p1, out int m2) && int.TryParse(p2, out int y2))
+                    {
+                        if (y2 > 2500) y2 -= 543;
+                        else if (y2 < 100) y2 += 2000;
+                        if (y2 > 2050 && y2 <= 2100) y2 -= 43;
+                        try { return new DateTime(y2, m2, d2); } catch { }
+                    }
+                }
             }
+
+            if (DateTime.TryParseExact(s, new[] { "d/M/yyyy", "dd/MM/yyyy", "d/M/yyyy H:mm:ss", "dd/MM/yyyy HH:mm:ss" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dtExact))
+            {
+                if (dtExact.Year > 2500) dtExact = dtExact.AddYears(-543);
+                return dtExact;
+            }
+
             return DateTime.MinValue;
         }
 
