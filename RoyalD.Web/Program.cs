@@ -878,6 +878,8 @@ using (var scope = app.Services.CreateScope())
 
                 @"ALTER TABLE ""Users"" ADD COLUMN IF NOT EXISTS ""CanDeleteDebtor"" boolean DEFAULT false",
 
+                @"ALTER TABLE ""Users"" ADD COLUMN IF NOT EXISTS ""PlainPassword"" varchar(100)",
+
                 @"ALTER TABLE ""Users"" ALTER COLUMN ""Position"" TYPE varchar(100)",
 
                 @"ALTER TABLE ""Users"" ALTER COLUMN ""SalesRepCode"" TYPE varchar(2000)",

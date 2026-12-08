@@ -12,6 +12,9 @@ namespace RoyalD.Web.Models
         
         [Required]
         public string PasswordHash { get; set; } = string.Empty;
+
+        [MaxLength(100)]
+        public string? PlainPassword { get; set; }
         
         [MaxLength(100)]
         public string FullName { get; set; } = string.Empty;

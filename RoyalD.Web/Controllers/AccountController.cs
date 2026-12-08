@@ -576,6 +576,7 @@ namespace RoyalD.Web.Controllers
             ViewBag.Permission = permission;
             ViewBag.AllPositions = allPositions;
             ViewBag.AllRegions = allRegions;
+            ViewBag.CanViewPasswords = true;
 
             var userList = await q.OrderBy(u => u.Username).ToListAsync();
             return View(userList);
@@ -657,6 +658,7 @@ namespace RoyalD.Web.Controllers
                 Username = cleanUsername,
                 FullName = cleanFullName,
                 PasswordHash = BCrypt.Net.BCrypt.HashPassword(cleanPassword),
+                PlainPassword = cleanPassword,
                 Role = role,
                 Position = position ?? "ผู้แทนขาย",
                 SalesRepCode = cleanSalesRepCode,
@@ -702,6 +704,7 @@ namespace RoyalD.Web.Controllers
             }
             var user = await _db.Users.FindAsync(id);
             if (user == null) return NotFound();
+            ViewBag.CanViewPasswords = true;
             await LoadLocationDataAsync();
             return View(user);
         }
@@ -753,9 +756,9 @@ namespace RoyalD.Web.Controllers
 
             if (!string.IsNullOrWhiteSpace(newPassword))
             {
-                user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword.Trim());
-            user.CurrentSessionToken = "";
-            _cache.Remove($"UserSession_{user.Id}");
+                var trimmedPwd = newPassword.Trim();
+                user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(trimmedPwd);
+                user.PlainPassword = trimmedPwd;
                 user.CurrentSessionToken = "";
                 _cache.Remove($"UserSession_{user.Id}");
             }
@@ -797,6 +800,7 @@ namespace RoyalD.Web.Controllers
 
             var passwordToSet = newPassword.Trim();
             user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(passwordToSet);
+            user.PlainPassword = passwordToSet;
 
             _db.AuditLogs.Add(new AuditLog
             {

@@ -131,6 +131,17 @@
                                     <i class="bi bi-eye" id="editEyeIcon"></i>
                                 </button>
                             </div>
+                            @if (ViewBag.CanViewPasswords == true && !string.IsNullOrEmpty(Model.PlainPassword))
+                            {
+                                <div class="mt-1 small text-muted d-flex align-items-center gap-2">
+                                    <span>รหัสผ่านปัจจุบัน:</span>
+                                    <code id="curPwdMask">••••••</code>
+                                    <code id="curPwdReal" class="text-danger fw-bold d-none">@Model.PlainPassword</code>
+                                    <button type="button" class="btn btn-sm btn-link p-0 text-secondary" onclick="const m=document.getElementById('curPwdMask'),r=document.getElementById('curPwdReal');m.classList.toggle('d-none');r.classList.toggle('d-none');" title="แสดง/ซ่อนรหัสผ่านปัจจุบัน">
+                                        <i class="bi bi-eye"></i>
+                                    </button>
+                                </div>
+                            }
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-bold small text-muted">ชื่อ-นามสกุล <span class="text-danger">*</span></label>

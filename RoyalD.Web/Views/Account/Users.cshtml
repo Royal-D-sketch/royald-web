@@ -154,6 +154,10 @@
                     <tr>
                         <th style="width:40px;">#</th>
                         <th style="min-width:140px;">บัญชีผู้ใช้</th>
+                        @if (ViewBag.CanViewPasswords == true)
+                        {
+                            <th style="min-width:140px;">รหัสผ่าน</th>
+                        }
                         <th style="width:110px;">ตำแหน่งงาน</th>
                         <th class="text-center" style="width:80px;">บทบาท</th>
                         <th style="min-width:180px;">สิทธิ์หน้าจอที่เข้าได้</th>
@@ -169,7 +173,7 @@
                 <tbody>
                     @if (!Model.Any())
                     {
-                        <tr id="emptyRow"><td colspan="12" class="text-center text-muted py-4">ไม่พบข้อมูลบัญชีผู้ใช้</td></tr>
+                        <tr id="emptyRow"><td colspan="@(ViewBag.CanViewPasswords == true ? 13 : 12)" class="text-center text-muted py-4">ไม่พบข้อมูลบัญชีผู้ใช้</td></tr>
                     }
                     @{int idx = 1;}
                     @foreach (var u in Model)
@@ -200,6 +204,25 @@
                                     <small class="badge bg-light text-primary border mt-1">ผู้แทน: @u.SalesRepCode</small>
                                 }
                             </td>
+                            @if (ViewBag.CanViewPasswords == true)
+                            {
+                                <td>
+                                    @if (!string.IsNullOrEmpty(u.PlainPassword))
+                                    {
+                                        <div class="d-flex align-items-center gap-1">
+                                            <code class="pwd-mask text-dark" id="pwd-mask-@u.Id">••••••</code>
+                                            <code class="pwd-real text-danger fw-bold d-none" id="pwd-real-@u.Id">@u.PlainPassword</code>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" onclick="toggleRowPassword(@u.Id)" title="แสดง/ซ่อนรหัสผ่าน">
+                                                <i class="bi bi-eye" id="pwd-eye-@u.Id"></i>
+                                            </button>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted small" title="บัญชีก่อนหน้านี้เข้ารหัสแบบทางเดียวไว้ กรุณากดรีเซ็ตรหัสผ่านเพื่อบันทึกและแสดง">ยังไม่บันทึก (รีเซ็ตใหม่)</span>
+                                    }
+                                </td>
+                            }
                             <td>
                                 @if (u.Position == "Supervisor")
                                 {
@@ -548,5 +571,22 @@ document.addEventListener('DOMContentLoaded', () => {
         if (el) el.addEventListener('change', applyClientUserFilter);
     });
 });
+
+function toggleRowPassword(userId) {
+    const maskEl = document.getElementById('pwd-mask-' + userId);
+    const realEl = document.getElementById('pwd-real-' + userId);
+    const eyeEl = document.getElementById('pwd-eye-' + userId);
+    if (!maskEl || !realEl) return;
+    const isHidden = realEl.classList.contains('d-none');
+    if (isHidden) {
+        realEl.classList.remove('d-none');
+        maskEl.classList.add('d-none');
+        if (eyeEl) { eyeEl.classList.remove('bi-eye'); eyeEl.classList.add('bi-eye-slash'); }
+    } else {
+        realEl.classList.add('d-none');
+        maskEl.classList.remove('d-none');
+        if (eyeEl) { eyeEl.classList.remove('bi-eye-slash'); eyeEl.classList.add('bi-eye'); }
+    }
+}
 </script>
 
