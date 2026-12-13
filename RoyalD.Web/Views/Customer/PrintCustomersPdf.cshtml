@@ -1,0 +1,184 @@
+@model List<RoyalD.Web.Services.CustomerListItem>
+@{
+    Layout = null;
+    int totalCount = Model?.Count ?? 0;
+    string printedBy = ViewBag.PrintedBy as string ?? "Admin";
+    string? region = ViewBag.Region as string;
+    var provs = ViewBag.Provinces as List<string> ?? new List<string>();
+    var dists = ViewBag.Districts as List<string> ?? new List<string>();
+    var reps = ViewBag.SalesReps as List<string> ?? new List<string>();
+}
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>รายงานข้อมูลลูกค้า (A4) — บริษัท รอแยล-ดี (ไทยแลนด์) จำกัด</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700;800&display=swap" />
+    <style>
+        @@page {
+            size: A4 landscape;
+            margin: 8mm 8mm 10mm 8mm;
+        }
+        body {
+            font-family: 'Sarabun', 'Leelawadee UI', Tahoma, sans-serif;
+            background: #ffffff;
+            color: #0f172a;
+            font-size: 11px;
+            padding: 16px;
+        }
+        .header-box {
+            border-bottom: 2px solid #0f766e;
+            padding-bottom: 8px;
+            margin-bottom: 10px;
+        }
+        .table-a4 {
+            width: 100%;
+            table-layout: fixed;
+            border-collapse: collapse;
+        }
+        .table-a4 thead {
+            display: table-header-group;
+        }
+        .table-a4 tr {
+            page-break-inside: avoid;
+            break-inside: avoid;
+        }
+        .table-a4 th {
+            background-color: #0f766e !important;
+            color: #ffffff !important;
+            font-weight: 700;
+            text-align: center;
+            vertical-align: middle;
+            font-size: 11px;
+            padding: 6px 4px;
+            border: 1px solid #0d665f;
+            white-space: normal !important;
+            word-break: break-word !important;
+            overflow-wrap: anywhere !important;
+        }
+        .table-a4 td {
+            vertical-align: top;
+            padding: 5px 4px;
+            border: 1px solid #cbd5e1;
+            font-size: 10.5px;
+            line-height: 1.35;
+            white-space: normal !important;
+            word-break: break-word !important;
+            overflow-wrap: anywhere !important;
+        }
+        .table-a4 tbody tr:nth-child(even) {
+            background-color: #f8fafc !important;
+        }
+        @@media print {
+            body { padding: 0; }
+            .no-print { display: none !important; }
+            .table-a4 th { background-color: #0f766e !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .table-a4 tbody tr:nth-child(even) { background-color: #f8fafc !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
+    </style>
+</head>
+<body>
+    <div class="no-print d-flex justify-content-between align-items-center mb-3 p-3 bg-light rounded border">
+        <div>
+            <h6 class="mb-0 fw-bold text-dark"><i class="bi bi-file-earmark-pdf text-danger me-2"></i>มุมมองพิมพ์ / บันทึก PDF (ขนาดกระดาษ A4 แนวนอน)</h6>
+            <small class="text-muted">จัดตารางและตัดคำอัตโนมัติให้พอดีกระดาษ A4 แล้ว สามารถกดบันทึกเป็น PDF ได้ทันที</small>
+        </div>
+        <div class="d-flex gap-2">
+            <button onclick="window.print()" class="btn btn-primary btn-sm px-4 fw-bold" style="background:#0f766e; border-color:#0f766e;">
+                <i class="bi bi-printer me-1"></i> สั่งพิมพ์ / บันทึก PDF (A4)
+            </button>
+            <button onclick="window.close()" class="btn btn-outline-secondary btn-sm px-3">
+                <i class="bi bi-x-lg"></i> ปิดหน้านี้
+            </button>
+        </div>
+    </div>
+
+    <div class="header-box d-flex justify-content-between align-items-end">
+        <div>
+            <h5 class="fw-bold mb-1" style="color: #0f766e;">บริษัท รอแยล-ดี (ไทยแลนด์) จำกัด — รายงานข้อมูลลูกค้า</h5>
+            <div class="small text-secondary">
+                จำนวนทั้งหมด: <strong>@totalCount.ToString("N0")</strong> ราย
+                @if (!string.IsNullOrWhiteSpace(region)) { <span class="ms-2">| ภาค: <strong>@region</strong></span> }
+                @if (provs.Count > 0) { <span class="ms-2">| จังหวัด: <strong>@string.Join(", ", provs)</strong></span> }
+                @if (dists.Count > 0) { <span class="ms-2">| เขต/อำเภอ: <strong>@string.Join(", ", dists)</strong></span> }
+                @if (reps.Count > 0) { <span class="ms-2">| ผู้แทนขาย: <strong>@string.Join(", ", reps)</strong></span> }
+            </div>
+        </div>
+        <div class="text-end small text-muted">
+            <div>พิมพ์โดย: <strong>@printedBy</strong></div>
+            <div>วันที่: @DateTime.Now.ToString("dd/MM/yyyy HH:mm") น.</div>
+        </div>
+    </div>
+
+    <table class="table-a4">
+        <colgroup>
+            <col style="width: 4%;" />
+            <col style="width: 8%;" />
+            <col style="width: 17%;" />
+            <col style="width: 11%;" />
+            <col style="width: 24%;" />
+            <col style="width: 13%;" />
+            <col style="width: 12%;" />
+            <col style="width: 11%;" />
+        </colgroup>
+        <thead>
+            <tr>
+                <th>#</th>
+                <th>รหัสลูกค้า</th>
+                <th>ชื่อลูกค้า / สาขา</th>
+                <th>เลขผู้เสียภาษี</th>
+                <th>ที่อยู่เปิดบิล / จัดส่ง</th>
+                <th>จังหวัด / เขต(อำเภอ)</th>
+                <th>เบอร์โทร</th>
+                <th>ผู้แทนขาย</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (Model == null || Model.Count == 0)
+            {
+                <tr>
+                    <td colspan="8" class="text-center py-4 text-muted">ไม่พบข้อมูลลูกค้า</td>
+                </tr>
+            }
+            else
+            {
+                int i = 1;
+                foreach (var c in Model)
+                {
+                    <tr>
+                        <td class="text-center">@(i++)</td>
+                        <td class="text-center fw-bold">@c.CustomerCode</td>
+                        <td>
+                            <div class="fw-bold">@c.Name</div>
+                            @if (!string.IsNullOrWhiteSpace(c.Branch))
+                            {
+                                <div class="text-muted">สาขา: @c.Branch</div>
+                            }
+                        </td>
+                        <td class="text-center">@(string.IsNullOrWhiteSpace(c.TaxId) ? "-" : c.TaxId)</td>
+                        <td>
+                            <div>@(string.IsNullOrWhiteSpace(c.Address) ? "-" : c.Address)</div>
+                            @if (c.HasDifferentDeliveryAddress)
+                            {
+                                <div class="text-danger mt-1"><strong>จัดส่ง:</strong> @c.DeliveryAddress</div>
+                            }
+                        </td>
+                        <td>
+                            <div class="fw-semibold">@(string.IsNullOrWhiteSpace(c.CleanProvince) ? "-" : c.CleanProvince)</div>
+                            @if (!string.IsNullOrWhiteSpace(c.District))
+                            {
+                                <div class="text-muted">@c.District</div>
+                            }
+                        </td>
+                        <td>@(string.IsNullOrWhiteSpace(c.Phone) ? "-" : c.Phone)</td>
+                        <td>@(string.IsNullOrWhiteSpace(c.SalesRep) ? "-" : c.SalesRep)</td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+</body>
+</html>
