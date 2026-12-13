@@ -544,6 +544,16 @@ namespace RoyalD.Web.Services
 
                 if (!string.IsNullOrEmpty(col0) && !col0.StartsWith("รหัส"))
                 {
+                    if (string.IsNullOrWhiteSpace(col1) ||
+                        col0.Contains("<<") || col0.Contains(">>") ||
+                        col0.Contains("end of report", StringComparison.OrdinalIgnoreCase) ||
+                        col0.Contains('/') || col0.Contains(':') ||
+                        col3.Equals("Page", StringComparison.OrdinalIgnoreCase) ||
+                        System.Text.RegularExpressions.Regex.IsMatch(col1, @"^\d{1,2}:\d{2}(:\d{2})?$"))
+                    {
+                        continue;
+                    }
+
                     currentCust = new Customer
                     {
                         CustomerCode = col0.Length > 200 ? col0.Substring(0, 200) : col0,

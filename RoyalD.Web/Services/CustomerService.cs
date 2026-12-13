@@ -38,7 +38,32 @@ namespace RoyalD.Web.Services
     {
         private readonly AppDbContext _db;
         private readonly IMemoryCache _cache;
-        private const string CacheKey = "all_customers_enriched_v1";
+        private const string CacheKey = "all_customers_enriched_v2";
+
+        private static bool IsValidCustomerRecord(string? code, string? name, string? taxId)
+        {
+            var c = (code ?? "").Trim();
+            var n = (name ?? "").Trim();
+            var t = (taxId ?? "").Trim();
+
+            if (string.IsNullOrWhiteSpace(c) || string.IsNullOrWhiteSpace(n))
+                return false;
+
+            if (c.Contains("<<") || c.Contains(">>") || c.Contains("end of report", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            if (c.Contains('/') || c.Contains(':') || c.StartsWith("รหัส") || c.StartsWith("วันที่") || c.StartsWith("รวม") || c.StartsWith("หน้า"))
+                return false;
+
+            if (t.Equals("Page", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            // ตัดแถวเวลา เช่น 08:16:22
+            if (System.Text.RegularExpressions.Regex.IsMatch(n, @"^\d{1,2}:\d{2}(:\d{2})?$"))
+                return false;
+
+            return true;
+        }
 
         public CustomerService(AppDbContext db, IMemoryCache cache)
         {
@@ -111,6 +136,9 @@ namespace RoyalD.Web.Services
                 var result = new List<CustomerListItem>(customers.Count);
                 foreach (var c in customers)
                 {
+                    if (!IsValidCustomerRecord(c.CustomerCode, c.Name, c.TaxId))
+                        continue;
+
                     latestBillByCust.TryGetValue(c.CustomerCode, out var billInfo);
                     debtSummaryByCust.TryGetValue(c.CustomerCode, out var debtInfo);
 
