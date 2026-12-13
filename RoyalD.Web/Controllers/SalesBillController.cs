@@ -134,6 +134,7 @@ namespace RoyalD.Web.Controllers
                 {
                     var cutoff2026 = new DateTime(2026, 1, 1);
                     q = q.Where(b => !b.IsCancelled 
+                                  && b.TotalAmount > 0
                                   && (b.ReceiptNo == null || b.ReceiptNo == "") 
                                   && b.BillDate >= cutoff2026 
                                   && !_db.OutstandingDebts.Any(d => d.BillNo == b.BillNo));
