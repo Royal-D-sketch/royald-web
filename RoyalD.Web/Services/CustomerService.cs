@@ -40,7 +40,7 @@ namespace RoyalD.Web.Services
     {
         private readonly AppDbContext _db;
         private readonly IMemoryCache _cache;
-        private const string CacheKey = "all_customers_enriched_v3";
+        private const string CacheKey = "all_customers_enriched_v4";
 
         public CustomerService(AppDbContext db, IMemoryCache cache)
         {
@@ -77,17 +77,68 @@ namespace RoyalD.Web.Services
             return true;
         }
 
-        private static string ExtractProvinceFromAddress(string? address)
+        private static (string Province, string District) ExtractProvinceAndDistrictFromText(string? address, string? deliveryAddress, string? name)
         {
-            if (string.IsNullOrWhiteSpace(address)) return "";
+            string combined = $"{address} {deliveryAddress} {name}".Trim();
+            if (string.IsNullOrWhiteSpace(combined)) return ("", "");
+
+            string foundProv = "";
+            string foundDist = "";
+
+            // 1. ตรวจหาชื่อจังหวัดโดยตรงก่อน
             foreach (var prov in RegionHelper.AllThailandProvinces)
             {
-                if (address.Contains(prov, StringComparison.OrdinalIgnoreCase))
-                    return prov;
+                if (combined.Contains(prov, StringComparison.OrdinalIgnoreCase))
+                {
+                    foundProv = prov;
+                    break;
+                }
             }
-            if (address.Contains("กรุงเทพ", StringComparison.OrdinalIgnoreCase) || address.Contains("กทม", StringComparison.OrdinalIgnoreCase))
-                return "กรุงเทพมหานคร";
-            return "";
+            if (string.IsNullOrEmpty(foundProv))
+            {
+                if (combined.Contains("อยุธยา", StringComparison.OrdinalIgnoreCase))
+                    foundProv = "พระนครศรีอยุธยา";
+                else if (combined.Contains("กรุงเทพ", StringComparison.OrdinalIgnoreCase) || combined.Contains("กทม", StringComparison.OrdinalIgnoreCase) || combined.Contains("แขวง", StringComparison.OrdinalIgnoreCase))
+                    foundProv = "กรุงเทพมหานคร";
+            }
+
+            // 2. ถ้าเจอจังหวัดแล้ว ลองหาเขต/อำเภอภายในจังหวัดนั้น
+            if (!string.IsNullOrEmpty(foundProv) && ThailandDistrictData.All.TryGetValue(foundProv, out var provDists))
+            {
+                foreach (var d in provDists.OrderByDescending(x => x.Length))
+                {
+                    if (combined.Contains(d, StringComparison.OrdinalIgnoreCase))
+                    {
+                        foundDist = d;
+                        break;
+                    }
+                }
+            }
+            else if (string.IsNullOrEmpty(foundProv))
+            {
+                // 3. ถ้ายังไม่เจอจังหวัด ให้ค้นหาจากอำเภอ/เขตเฉพาะตัว (ความยาว >= 4 เพื่อลดการชนคำทั่วไป)
+                foreach (var kv in ThailandDistrictData.All)
+                {
+                    foreach (var d in kv.Value.OrderByDescending(x => x.Length))
+                    {
+                        if (d.StartsWith("เมือง") || d.Length < 4) continue;
+                        if (combined.Contains($"อ.{d}", StringComparison.OrdinalIgnoreCase) ||
+                            combined.Contains($"อ. {d}", StringComparison.OrdinalIgnoreCase) ||
+                            combined.Contains($"อำเภอ{d}", StringComparison.OrdinalIgnoreCase) ||
+                            combined.Contains($"เขต{d}", StringComparison.OrdinalIgnoreCase) ||
+                            combined.Contains($"เขต {d}", StringComparison.OrdinalIgnoreCase) ||
+                            (d.Length >= 5 && combined.Contains(d, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            foundProv = kv.Key;
+                            foundDist = d;
+                            break;
+                        }
+                    }
+                    if (!string.IsNullOrEmpty(foundProv)) break;
+                }
+            }
+
+            return (foundProv, foundDist);
         }
 
         public async Task<List<CustomerListItem>> GetAllEnrichedCustomersAsync()
@@ -120,6 +171,7 @@ namespace RoyalD.Web.Services
                     .Select(b => new
                     {
                         b.CustomerCode,
+                        b.CustomerName,
                         b.BillDate,
                         b.SalesRep,
                         b.Province,
@@ -129,7 +181,27 @@ namespace RoyalD.Web.Services
                     .ToListAsync();
 
                 var latestBillByCust = billRows
-                    .GroupBy(b => (b.CustomerCode ?? "").Trim(), StringComparer.OrdinalIgnoreCase)
+                    .Where(b => !string.IsNullOrWhiteSpace(b.CustomerCode))
+                    .GroupBy(b => b.CustomerCode.Trim(), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(
+                        g => g.Key,
+                        g =>
+                        {
+                            var ordered = g.OrderByDescending(x => x.BillDate).ToList();
+                            return new
+                            {
+                                LastBillDate = ordered.First().BillDate,
+                                SalesRep = ordered.Select(x => x.SalesRep?.Trim() ?? "").FirstOrDefault(r => !string.IsNullOrEmpty(r)) ?? "",
+                                Province = ordered.Select(x => x.Province?.Trim() ?? "").FirstOrDefault(p => !string.IsNullOrEmpty(p)) ?? "",
+                                District = ordered.Select(x => x.District?.Trim() ?? "").FirstOrDefault(d => !string.IsNullOrEmpty(d)) ?? "",
+                                Phone = ordered.Select(x => x.Phone?.Trim() ?? "").FirstOrDefault(p => !string.IsNullOrEmpty(p)) ?? ""
+                            };
+                        },
+                        StringComparer.OrdinalIgnoreCase);
+
+                var latestBillByName = billRows
+                    .Where(b => !string.IsNullOrWhiteSpace(b.CustomerName))
+                    .GroupBy(b => b.CustomerName.Trim(), StringComparer.OrdinalIgnoreCase)
                     .ToDictionary(
                         g => g.Key,
                         g =>
@@ -191,7 +263,11 @@ namespace RoyalD.Web.Services
                         continue;
 
                     string code = (c.CustomerCode ?? "").Trim();
-                    latestBillByCust.TryGetValue(code, out var billInfo);
+                    string custName = (c.Name ?? "").Trim();
+                    if (!latestBillByCust.TryGetValue(code, out var billInfo) && !string.IsNullOrEmpty(custName))
+                    {
+                        latestBillByName.TryGetValue(custName, out billInfo);
+                    }
                     debtSummaryByCust.TryGetValue(code, out var debtInfo);
 
                     string rep = !string.IsNullOrWhiteSpace(billInfo?.SalesRep)
@@ -204,18 +280,23 @@ namespace RoyalD.Web.Services
                         ? c.Province.Trim()
                         : (!string.IsNullOrWhiteSpace(billInfo?.Province)
                             ? billInfo.Province
-                            : (!string.IsNullOrWhiteSpace(debtInfo?.Province)
-                                ? debtInfo.Province
-                                : ExtractProvinceFromAddress(c.Address)));
-
-                    string cleanProv = RegionHelper.CleanProvinceName(prov);
-                    if (string.IsNullOrWhiteSpace(cleanProv)) cleanProv = prov;
+                            : (debtInfo?.Province ?? ""));
 
                     string dist = !string.IsNullOrWhiteSpace(c.District)
                         ? c.District.Trim()
                         : (!string.IsNullOrWhiteSpace(billInfo?.District)
                             ? billInfo.District
                             : (debtInfo?.District ?? ""));
+
+                    if (string.IsNullOrWhiteSpace(prov) || string.IsNullOrWhiteSpace(dist))
+                    {
+                        var (extProv, extDist) = ExtractProvinceAndDistrictFromText(c.Address, c.DeliveryAddress, custName);
+                        if (string.IsNullOrWhiteSpace(prov)) prov = extProv;
+                        if (string.IsNullOrWhiteSpace(dist)) dist = extDist;
+                    }
+
+                    string cleanProv = RegionHelper.CleanProvinceName(prov);
+                    if (string.IsNullOrWhiteSpace(cleanProv)) cleanProv = prov;
 
                     string phone = !string.IsNullOrWhiteSpace(c.Phone)
                         ? c.Phone.Trim()
@@ -242,7 +323,9 @@ namespace RoyalD.Web.Services
                 }
 
                 return result
-                    .OrderBy(x => x.CleanProvince)
+                    .OrderByDescending(x => x.LastBillDate.HasValue)
+                    .ThenBy(x => string.IsNullOrEmpty(x.CleanProvince) ? 1 : 0)
+                    .ThenBy(x => x.CleanProvince)
                     .ThenBy(x => x.Name)
                     .ToList();
             }) ?? new List<CustomerListItem>();

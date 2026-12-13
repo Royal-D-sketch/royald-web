@@ -72,6 +72,7 @@
         overflow-y: auto;
         min-width: 240px;
         padding: 8px;
+        z-index: 1050;
     }
     .multi-dd-item {
         padding: 4px 8px;
@@ -170,9 +171,9 @@
             <!-- Multi-select จังหวัด -->
             <div class="col-6 col-md-3 col-lg-2">
                 <label class="form-label small fw-bold text-secondary mb-1">จังหวัด</label>
-                <div class="dropdown">
-                    <button class="btn btn-outline-secondary btn-sm dropdown-toggle w-100 text-start d-flex justify-content-between align-items-center bg-white text-dark"
-                            type="button" id="provinceDropdownBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside">
+                <div class="dropdown custom-multi-dd">
+                    <button class="btn btn-outline-secondary btn-sm dropdown-toggle w-100 text-start d-flex justify-content-between align-items-center bg-white text-dark custom-dd-btn"
+                            type="button" id="provinceDropdownBtn">
                         <span class="text-truncate" id="provinceBtnLabel">
                             @(selectedProvinces.Count > 0 ? $"เลือกแล้ว {selectedProvinces.Count} จังหวัด" : "ทุกจังหวัด")
                         </span>
@@ -196,9 +197,9 @@
             <!-- Multi-select เขต/อำเภอ -->
             <div class="col-6 col-md-3 col-lg-2">
                 <label class="form-label small fw-bold text-secondary mb-1">เขต / อำเภอ</label>
-                <div class="dropdown">
-                    <button class="btn btn-outline-secondary btn-sm dropdown-toggle w-100 text-start d-flex justify-content-between align-items-center bg-white text-dark"
-                            type="button" id="districtDropdownBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside">
+                <div class="dropdown custom-multi-dd">
+                    <button class="btn btn-outline-secondary btn-sm dropdown-toggle w-100 text-start d-flex justify-content-between align-items-center bg-white text-dark custom-dd-btn"
+                            type="button" id="districtDropdownBtn">
                         <span class="text-truncate" id="districtBtnLabel">
                             @(selectedDistricts.Count > 0 ? $"เลือกแล้ว {selectedDistricts.Count} เขต" : "ทุกเขต/อำเภอ")
                         </span>
@@ -222,9 +223,9 @@
             <!-- Multi-select ผู้แทนขาย -->
             <div class="col-6 col-md-3 col-lg-2">
                 <label class="form-label small fw-bold text-secondary mb-1">ผู้แทนขาย</label>
-                <div class="dropdown">
-                    <button class="btn btn-outline-secondary btn-sm dropdown-toggle w-100 text-start d-flex justify-content-between align-items-center bg-white text-dark"
-                            type="button" id="repDropdownBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside">
+                <div class="dropdown custom-multi-dd">
+                    <button class="btn btn-outline-secondary btn-sm dropdown-toggle w-100 text-start d-flex justify-content-between align-items-center bg-white text-dark custom-dd-btn"
+                            type="button" id="repDropdownBtn">
                         <span class="text-truncate" id="repBtnLabel">
                             @(selectedSalesReps.Count > 0 ? $"เลือกแล้ว {selectedSalesReps.Count} คน" : "ผู้แทนทั้งหมด")
                         </span>
@@ -801,6 +802,28 @@
         e.preventDefault();
         const p = parseInt(link.getAttribute('data-page'), 10);
         if (p > 0) fetchCustomers(p);
+    });
+
+    // Custom rock-solid dropdown toggle (avoids duplicate Bootstrap bundle conflict)
+    document.querySelectorAll('.custom-dd-btn').forEach(btn => {
+        btn.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            const menu = this.nextElementSibling;
+            const isOpen = menu.classList.contains('show');
+            document.querySelectorAll('.custom-multi-dd .multi-dd-menu.show').forEach(m => m.classList.remove('show'));
+            if (!isOpen) {
+                menu.classList.add('show');
+            }
+        });
+    });
+
+    document.querySelectorAll('.custom-multi-dd .multi-dd-menu').forEach(menu => {
+        menu.addEventListener('click', e => e.stopPropagation());
+    });
+
+    document.addEventListener('click', () => {
+        document.querySelectorAll('.custom-multi-dd .multi-dd-menu.show').forEach(m => m.classList.remove('show'));
     });
 
     // Detail Modal
