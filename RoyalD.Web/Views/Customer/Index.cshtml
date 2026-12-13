@@ -11,9 +11,13 @@
     bool isManager = positionClaim.Contains("ผู้จัดการ") || positionClaim.ToLower().Contains("manager") || roleClaim.ToLower() == "manager";
     bool canScreenCapture = (isAdmin || isManager || canCaptureClaim == "true") && !isSalesRep;
 
+    var availableRegions = ViewBag.AvailableRegions as List<string> ?? new List<string>();
     var availableProvinces = ViewBag.AvailableProvinces as List<string> ?? new List<string>();
+    var availableDistricts = ViewBag.AvailableDistricts as List<string> ?? new List<string>();
     var availableSalesReps = ViewBag.AvailableSalesReps as List<string> ?? new List<string>();
+    string selectedRegion = ViewBag.SelectedRegion as string ?? "";
     var selectedProvinces = ViewBag.SelectedProvinces as List<string> ?? new List<string>();
+    var selectedDistricts = ViewBag.SelectedDistricts as List<string> ?? new List<string>();
     var selectedSalesReps = ViewBag.SelectedSalesReps as List<string> ?? new List<string>();
 
     string search = ViewBag.Search as string ?? "";
@@ -151,6 +155,18 @@
                        value="@customerName" placeholder="ชื่อร้าน / บริษัท..." autocomplete="off" />
             </div>
 
+            <!-- ภาค -->
+            <div class="col-6 col-md-3 col-lg-2">
+                <label class="form-label small fw-bold text-secondary mb-1">ภาค</label>
+                <select class="form-select form-select-sm" id="regionSelect" name="region">
+                    <option value="">ทุกภาค</option>
+                    @foreach (var reg in availableRegions)
+                    {
+                        <option value="@reg" selected="@(selectedRegion.Equals(reg, StringComparison.OrdinalIgnoreCase) ? "selected" : null)">@reg</option>
+                    }
+                </select>
+            </div>
+
             <!-- Multi-select จังหวัด -->
             <div class="col-6 col-md-3 col-lg-2">
                 <label class="form-label small fw-bold text-secondary mb-1">จังหวัด</label>
@@ -170,6 +186,32 @@
                                 <label class="form-check multi-dd-item d-flex align-items-center gap-2 mb-0">
                                     <input class="form-check-input prov-checkbox mt-0" type="checkbox" name="provinces" value="@prov" @(isChecked ? "checked" : "") />
                                     <span class="form-check-label small">@prov</span>
+                                </label>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Multi-select เขต/อำเภอ -->
+            <div class="col-6 col-md-3 col-lg-2">
+                <label class="form-label small fw-bold text-secondary mb-1">เขต / อำเภอ</label>
+                <div class="dropdown">
+                    <button class="btn btn-outline-secondary btn-sm dropdown-toggle w-100 text-start d-flex justify-content-between align-items-center bg-white text-dark"
+                            type="button" id="districtDropdownBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside">
+                        <span class="text-truncate" id="districtBtnLabel">
+                            @(selectedDistricts.Count > 0 ? $"เลือกแล้ว {selectedDistricts.Count} เขต" : "ทุกเขต/อำเภอ")
+                        </span>
+                    </button>
+                    <div class="dropdown-menu multi-dd-menu shadow" aria-labelledby="districtDropdownBtn">
+                        <input type="text" class="form-control form-control-sm mb-2" id="distQuickSearch" placeholder="ค้นหาเขต/อำเภอ..." autocomplete="off" />
+                        <div id="districtCheckboxList">
+                            @foreach (var dist in availableDistricts)
+                            {
+                                bool isChecked = selectedDistricts.Contains(dist, StringComparer.OrdinalIgnoreCase);
+                                <label class="form-check multi-dd-item d-flex align-items-center gap-2 mb-0">
+                                    <input class="form-check-input dist-checkbox mt-0" type="checkbox" name="districts" value="@dist" @(isChecked ? "checked" : "") />
+                                    <span class="form-check-label small">@dist</span>
                                 </label>
                             }
                         </div>
@@ -203,7 +245,7 @@
                 </div>
             </div>
 
-            <div class="col-12 col-lg-1 d-flex gap-1">
+            <div class="col-12 col-md-3 col-lg-1 d-flex gap-1">
                 <button type="button" id="resetFilterBtn" class="btn btn-outline-danger btn-sm w-100" title="ล้างตัวกรอง">
                     <i class="bi bi-arrow-counterclockwise"></i> ล้าง
                 </button>
@@ -519,6 +561,7 @@
     const searchInput = document.getElementById('searchInput');
     const codeInput = document.getElementById('customerCodeInput');
     const nameInput = document.getElementById('customerNameInput');
+    const regionSelect = document.getElementById('regionSelect');
     const loadingBar = document.getElementById('searchLoadingBar');
 
     function escapeHtml(str) {
@@ -536,6 +579,10 @@
         document.getElementById('provinceBtnLabel').textContent =
             provChecked.length > 0 ? `เลือกแล้ว ${provChecked.length} จังหวัด` : 'ทุกจังหวัด';
 
+        const distChecked = document.querySelectorAll('.dist-checkbox:checked');
+        document.getElementById('districtBtnLabel').textContent =
+            distChecked.length > 0 ? `เลือกแล้ว ${distChecked.length} เขต` : 'ทุกเขต/อำเภอ';
+
         const repChecked = document.querySelectorAll('.rep-checkbox:checked');
         document.getElementById('repBtnLabel').textContent =
             repChecked.length > 0 ? `เลือกแล้ว ${repChecked.length} คน` : 'ผู้แทนทั้งหมด';
@@ -546,8 +593,10 @@
         if (searchInput.value.trim()) params.append('search', searchInput.value.trim());
         if (codeInput.value.trim()) params.append('customerCode', codeInput.value.trim());
         if (nameInput.value.trim()) params.append('customerName', nameInput.value.trim());
+        if (regionSelect && regionSelect.value) params.append('region', regionSelect.value);
 
         document.querySelectorAll('.prov-checkbox:checked').forEach(cb => params.append('provinces', cb.value));
+        document.querySelectorAll('.dist-checkbox:checked').forEach(cb => params.append('districts', cb.value));
         document.querySelectorAll('.rep-checkbox:checked').forEach(cb => params.append('salesReps', cb.value));
 
         params.append('page', pageNum);
@@ -703,7 +752,11 @@
         el.addEventListener('input', scheduleSearch);
     });
 
-    document.querySelectorAll('.prov-checkbox, .rep-checkbox').forEach(cb => {
+    if (regionSelect) {
+        regionSelect.addEventListener('change', () => fetchCustomers(1));
+    }
+
+    document.querySelectorAll('.prov-checkbox, .dist-checkbox, .rep-checkbox').forEach(cb => {
         cb.addEventListener('change', () => {
             updateDropdownLabels();
             fetchCustomers(1);
@@ -714,6 +767,13 @@
     document.getElementById('provQuickSearch').addEventListener('input', function () {
         const q = this.value.trim().toLowerCase();
         document.querySelectorAll('#provinceCheckboxList .multi-dd-item').forEach(item => {
+            item.classList.toggle('d-none', !item.textContent.toLowerCase().includes(q));
+        });
+    });
+
+    document.getElementById('distQuickSearch').addEventListener('input', function () {
+        const q = this.value.trim().toLowerCase();
+        document.querySelectorAll('#districtCheckboxList .multi-dd-item').forEach(item => {
             item.classList.toggle('d-none', !item.textContent.toLowerCase().includes(q));
         });
     });
@@ -729,7 +789,8 @@
         searchInput.value = '';
         codeInput.value = '';
         nameInput.value = '';
-        document.querySelectorAll('.prov-checkbox, .rep-checkbox').forEach(cb => cb.checked = false);
+        if (regionSelect) regionSelect.value = '';
+        document.querySelectorAll('.prov-checkbox, .dist-checkbox, .rep-checkbox').forEach(cb => cb.checked = false);
         updateDropdownLabels();
         fetchCustomers(1);
     });

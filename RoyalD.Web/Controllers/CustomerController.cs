@@ -54,7 +54,9 @@ namespace RoyalD.Web.Controllers
             string? search = null,
             string? customerCode = null,
             string? customerName = null,
+            string? region = null,
             string[]? provinces = null,
+            string[]? districts = null,
             string[]? salesReps = null,
             int page = 1,
             int pageSize = 50)
@@ -62,13 +64,16 @@ namespace RoyalD.Web.Controllers
             var (isRestricted, allowedRegion, allowedProvinces, allowedDistricts, assignedReps) = await GetUserScopeAsync();
 
             var selectedProvs = provinces?.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).Distinct().ToList() ?? new List<string>();
+            var selectedDists = districts?.Where(d => !string.IsNullOrWhiteSpace(d)).Select(d => d.Trim()).Distinct().ToList() ?? new List<string>();
             var selectedReps = salesReps?.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r.Trim()).Distinct().ToList() ?? new List<string>();
 
             var result = await _customerService.QueryCustomersAsync(
                 search: search,
                 customerCode: customerCode,
                 customerName: customerName,
+                region: region,
                 selectedProvinces: selectedProvs,
+                selectedDistricts: selectedDists,
                 allowedFilterReps: selectedReps,
                 userAllowedRegion: allowedRegion,
                 userAllowedProvinces: allowedProvinces,
@@ -90,9 +95,13 @@ namespace RoyalD.Web.Controllers
             ViewBag.Search = search;
             ViewBag.CustomerCode = customerCode;
             ViewBag.CustomerName = customerName;
+            ViewBag.SelectedRegion = region ?? "";
             ViewBag.SelectedProvinces = selectedProvs;
+            ViewBag.SelectedDistricts = selectedDists;
             ViewBag.SelectedSalesReps = selectedReps;
+            ViewBag.AvailableRegions = result.AvailableRegions;
             ViewBag.AvailableProvinces = result.AvailableProvinces;
+            ViewBag.AvailableDistricts = result.AvailableDistricts;
             ViewBag.AvailableSalesReps = result.AvailableSalesReps;
             ViewBag.TotalCount = result.TotalCount;
             ViewBag.Page = page;
@@ -111,7 +120,9 @@ namespace RoyalD.Web.Controllers
             string? search = null,
             string? customerCode = null,
             string? customerName = null,
+            string? region = null,
             string[]? provinces = null,
+            string[]? districts = null,
             string[]? salesReps = null,
             int page = 1,
             int pageSize = 50)
@@ -119,13 +130,16 @@ namespace RoyalD.Web.Controllers
             var (isRestricted, allowedRegion, allowedProvinces, allowedDistricts, assignedReps) = await GetUserScopeAsync();
 
             var selectedProvs = provinces?.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).Distinct().ToList() ?? new List<string>();
+            var selectedDists = districts?.Where(d => !string.IsNullOrWhiteSpace(d)).Select(d => d.Trim()).Distinct().ToList() ?? new List<string>();
             var selectedReps = salesReps?.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r.Trim()).Distinct().ToList() ?? new List<string>();
 
             var result = await _customerService.QueryCustomersAsync(
                 search: search,
                 customerCode: customerCode,
                 customerName: customerName,
+                region: region,
                 selectedProvinces: selectedProvs,
+                selectedDistricts: selectedDists,
                 allowedFilterReps: selectedReps,
                 userAllowedRegion: allowedRegion,
                 userAllowedProvinces: allowedProvinces,
