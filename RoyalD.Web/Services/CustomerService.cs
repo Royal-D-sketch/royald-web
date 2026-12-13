@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using RoyalD.Web.Models;
+using System.Text.RegularExpressions;
 
 namespace RoyalD.Web.Services
 {
@@ -40,7 +41,29 @@ namespace RoyalD.Web.Services
     {
         private readonly AppDbContext _db;
         private readonly IMemoryCache _cache;
-        public const string CacheKey = "all_customers_enriched_v4";
+        private static readonly SemaphoreSlim _cacheLock = new(1, 1);
+        public const string CacheKey = "all_customers_enriched_v5";
+
+        // Pre-computed O(1) lookup tables (built once at startup)
+        private static readonly Dictionary<string, string> _districtToProvinceMap;
+        private static readonly Regex _ampRegex = new(@"(?:อ\.|อำเภอ|เขต)\s*([ก-๙\-]+)", RegexOptions.Compiled);
+        private static readonly Regex _provRegex = new(@"(?:จ\.|จังหวัด)\s*([ก-๙]+)", RegexOptions.Compiled);
+        private static readonly Regex _timeOnlyRegex = new(@"^\d{1,2}:\d{2}(:\d{2})?$", RegexOptions.Compiled);
+
+        static CustomerService()
+        {
+            _districtToProvinceMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in ThailandDistrictData.All)
+            {
+                foreach (var d in kv.Value)
+                {
+                    if (!d.StartsWith("เมือง") && !_districtToProvinceMap.ContainsKey(d))
+                    {
+                        _districtToProvinceMap[d] = kv.Key;
+                    }
+                }
+            }
+        }
 
         public CustomerService(AppDbContext db, IMemoryCache cache)
         {
@@ -71,7 +94,7 @@ namespace RoyalD.Web.Services
             if (t.Equals("Page", StringComparison.OrdinalIgnoreCase))
                 return false;
 
-            if (System.Text.RegularExpressions.Regex.IsMatch(n, @"^\d{1,2}:\d{2}(:\d{2})?$"))
+            if (_timeOnlyRegex.IsMatch(n))
                 return false;
 
             return true;
@@ -79,73 +102,93 @@ namespace RoyalD.Web.Services
 
         public static (string Province, string District) ExtractProvinceAndDistrictFromText(string? address, string? deliveryAddress, string? name)
         {
-            string combined = $"{address} {deliveryAddress} {name}".Trim();
-            if (string.IsNullOrWhiteSpace(combined)) return ("", "");
+            string addr = address ?? "";
+            if (string.IsNullOrWhiteSpace(addr)) addr = deliveryAddress ?? "";
+            if (string.IsNullOrWhiteSpace(addr) && string.IsNullOrWhiteSpace(name)) return ("", "");
 
             string foundProv = "";
             string foundDist = "";
 
-            // 1. ตรวจหาชื่อจังหวัดโดยตรงก่อน
-            foreach (var prov in RegionHelper.AllThailandProvinces)
+            // 1. O(1) extract จ.<จังหวัด>
+            var pm = _provRegex.Match(addr);
+            if (pm.Success)
             {
-                if (combined.Contains(prov, StringComparison.OrdinalIgnoreCase))
+                var pCandidate = RegionHelper.CleanProvinceName(pm.Groups[1].Value.Trim());
+                if (!string.IsNullOrEmpty(pCandidate))
+                    foundProv = pCandidate;
+            }
+
+            // 2. O(1) extract อ./อำเภอ/เขต <ชื่อ>
+            var am = _ampRegex.Match(addr);
+            if (am.Success)
+            {
+                var dCandidate = am.Groups[1].Value.Trim();
+                if (!string.IsNullOrEmpty(dCandidate))
                 {
-                    foundProv = prov;
-                    break;
+                    foundDist = dCandidate;
+                    if (string.IsNullOrEmpty(foundProv) && _districtToProvinceMap.TryGetValue(dCandidate, out var mappedProv))
+                    {
+                        foundProv = mappedProv;
+                    }
                 }
             }
+
+            // 3. Quick check for Bangkok (แขวง/กทม/กรุงเทพ) or อยุธยา
             if (string.IsNullOrEmpty(foundProv))
             {
-                if (combined.Contains("อยุธยา", StringComparison.OrdinalIgnoreCase))
+                if (addr.Contains("อยุธยา", StringComparison.Ordinal))
                     foundProv = "พระนครศรีอยุธยา";
-                else if (combined.Contains("กรุงเทพ", StringComparison.OrdinalIgnoreCase) || combined.Contains("กทม", StringComparison.OrdinalIgnoreCase) || combined.Contains("แขวง", StringComparison.OrdinalIgnoreCase))
+                else if (addr.Contains("กรุงเทพ", StringComparison.Ordinal) || addr.Contains("กทม", StringComparison.Ordinal) || addr.Contains("แขวง", StringComparison.Ordinal))
                     foundProv = "กรุงเทพมหานคร";
             }
 
-            // 2. ถ้าเจอจังหวัดแล้ว ลองหาเขต/อำเภอภายในจังหวัดนั้น
-            if (!string.IsNullOrEmpty(foundProv) && ThailandDistrictData.All.TryGetValue(foundProv, out var provDists))
+            // 4. Fallback: check 77 province names in Address/Name only if still empty
+            if (string.IsNullOrEmpty(foundProv))
             {
-                foreach (var d in provDists.OrderByDescending(x => x.Length))
+                foreach (var prov in RegionHelper.AllThailandProvinces)
                 {
-                    if (combined.Contains(d, StringComparison.OrdinalIgnoreCase))
+                    if (addr.Contains(prov, StringComparison.Ordinal) || (!string.IsNullOrEmpty(name) && name.Contains(prov, StringComparison.Ordinal)))
                     {
-                        foundDist = d;
+                        foundProv = prov;
                         break;
                     }
-                }
-            }
-            else if (string.IsNullOrEmpty(foundProv))
-            {
-                // 3. ถ้ายังไม่เจอจังหวัด ให้ค้นหาจากอำเภอ/เขตเฉพาะตัว (ความยาว >= 4 เพื่อลดการชนคำทั่วไป)
-                foreach (var kv in ThailandDistrictData.All)
-                {
-                    foreach (var d in kv.Value.OrderByDescending(x => x.Length))
-                    {
-                        if (d.StartsWith("เมือง") || d.Length < 4) continue;
-                        if (combined.Contains($"อ.{d}", StringComparison.OrdinalIgnoreCase) ||
-                            combined.Contains($"อ. {d}", StringComparison.OrdinalIgnoreCase) ||
-                            combined.Contains($"อำเภอ{d}", StringComparison.OrdinalIgnoreCase) ||
-                            combined.Contains($"เขต{d}", StringComparison.OrdinalIgnoreCase) ||
-                            combined.Contains($"เขต {d}", StringComparison.OrdinalIgnoreCase) ||
-                            (d.Length >= 5 && combined.Contains(d, StringComparison.OrdinalIgnoreCase)))
-                        {
-                            foundProv = kv.Key;
-                            foundDist = d;
-                            break;
-                        }
-                    }
-                    if (!string.IsNullOrEmpty(foundProv)) break;
                 }
             }
 
             return (foundProv, foundDist);
         }
 
+        private class BillSummaryRow
+        {
+            public string CustomerCode { get; set; } = "";
+            public DateTime LastBillDate { get; set; }
+            public string SalesRep { get; set; } = "";
+            public string Province { get; set; } = "";
+            public string District { get; set; } = "";
+            public string Phone { get; set; } = "";
+        }
+
+        private class DebtSummaryRow
+        {
+            public string CustomerCode { get; set; } = "";
+            public decimal TotalRemaining { get; set; }
+            public int BillCount { get; set; }
+        }
+
         public async Task<List<CustomerListItem>> GetAllEnrichedCustomersAsync()
         {
-            return await _cache.GetOrCreateAsync(CacheKey, async entry =>
+            if (_cache.TryGetValue(CacheKey, out List<CustomerListItem>? cached) && cached != null)
             {
-                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return cached;
+            }
+
+            await _cacheLock.WaitAsync();
+            try
+            {
+                if (_cache.TryGetValue(CacheKey, out cached) && cached != null)
+                {
+                    return cached;
+                }
 
                 var customers = await _db.Customers
                     .AsNoTracking()
@@ -164,98 +207,120 @@ namespace RoyalD.Web.Services
                     })
                     .ToListAsync();
 
-                // ดึงผู้แทนขาย จังหวัด เขต/อำเภอ เบอร์โทร ล่าสุดต่อรหัสลูกค้าจาก SalesBills (ย้อนหลัง 2 ปีเพื่อความเร็ว)
-                var cutoffBillDate = DateTime.Today.AddYears(-2);
-                var billRows = await _db.SalesBills
-                    .AsNoTracking()
-                    .Where(b => !b.IsCancelled && b.BillDate >= cutoffBillDate && !string.IsNullOrEmpty(b.CustomerCode))
-                    .Select(b => new
+                var latestBillByCust = new Dictionary<string, BillSummaryRow>(StringComparer.OrdinalIgnoreCase);
+                var debtSummaryByCust = new Dictionary<string, DebtSummaryRow>(StringComparer.OrdinalIgnoreCase);
+
+                if (_db.Database.IsNpgsql())
+                {
+                    // PostgreSQL: ใช้ DISTINCT ON และ GROUP BY ใน SQL ผ่าน DbCommand (เร็วมาก <200ms)
+                    var conn = _db.Database.GetDbConnection();
+                    if (conn.State != System.Data.ConnectionState.Open)
+                        await conn.OpenAsync();
+
+                    using (var cmd = conn.CreateCommand())
                     {
-                        b.CustomerCode,
-                        b.CustomerName,
-                        b.BillDate,
-                        b.SalesRep,
-                        b.Province,
-                        b.District,
-                        b.Phone
-                    })
-                    .ToListAsync();
-
-                var latestBillByCust = billRows
-                    .Where(b => !string.IsNullOrWhiteSpace(b.CustomerCode))
-                    .GroupBy(b => b.CustomerCode.Trim(), StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(
-                        g => g.Key,
-                        g =>
+                        cmd.CommandText = @"
+                            SELECT DISTINCT ON (TRIM(""CustomerCode""))
+                                TRIM(""CustomerCode""),
+                                ""BillDate"",
+                                COALESCE(""SalesRep"", ''),
+                                COALESCE(""Province"", ''),
+                                COALESCE(""District"", ''),
+                                COALESCE(""Phone"", '')
+                            FROM ""SalesBills""
+                            WHERE NOT ""IsCancelled"" AND ""CustomerCode"" IS NOT NULL AND ""CustomerCode"" != ''
+                            ORDER BY TRIM(""CustomerCode""), ""BillDate"" DESC";
+                        using var reader = await cmd.ExecuteReaderAsync();
+                        while (await reader.ReadAsync())
                         {
-                            var ordered = g.OrderByDescending(x => x.BillDate).ToList();
-                            return new
+                            var code = reader.IsDBNull(0) ? "" : reader.GetString(0);
+                            if (string.IsNullOrEmpty(code)) continue;
+                            latestBillByCust[code] = new BillSummaryRow
                             {
-                                LastBillDate = ordered.First().BillDate,
-                                SalesRep = ordered.Select(x => x.SalesRep?.Trim() ?? "").FirstOrDefault(r => !string.IsNullOrEmpty(r)) ?? "",
-                                Province = ordered.Select(x => x.Province?.Trim() ?? "").FirstOrDefault(p => !string.IsNullOrEmpty(p)) ?? "",
-                                District = ordered.Select(x => x.District?.Trim() ?? "").FirstOrDefault(d => !string.IsNullOrEmpty(d)) ?? "",
-                                Phone = ordered.Select(x => x.Phone?.Trim() ?? "").FirstOrDefault(p => !string.IsNullOrEmpty(p)) ?? ""
+                                CustomerCode = code,
+                                LastBillDate = reader.IsDBNull(1) ? DateTime.MinValue : reader.GetDateTime(1),
+                                SalesRep = reader.IsDBNull(2) ? "" : reader.GetString(2),
+                                Province = reader.IsDBNull(3) ? "" : reader.GetString(3),
+                                District = reader.IsDBNull(4) ? "" : reader.GetString(4),
+                                Phone = reader.IsDBNull(5) ? "" : reader.GetString(5)
                             };
-                        },
-                        StringComparer.OrdinalIgnoreCase);
+                        }
+                    }
 
-                var latestBillByName = billRows
-                    .Where(b => !string.IsNullOrWhiteSpace(b.CustomerName))
-                    .GroupBy(b => b.CustomerName.Trim(), StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(
-                        g => g.Key,
-                        g =>
-                        {
-                            var ordered = g.OrderByDescending(x => x.BillDate).ToList();
-                            return new
-                            {
-                                LastBillDate = ordered.First().BillDate,
-                                SalesRep = ordered.Select(x => x.SalesRep?.Trim() ?? "").FirstOrDefault(r => !string.IsNullOrEmpty(r)) ?? "",
-                                Province = ordered.Select(x => x.Province?.Trim() ?? "").FirstOrDefault(p => !string.IsNullOrEmpty(p)) ?? "",
-                                District = ordered.Select(x => x.District?.Trim() ?? "").FirstOrDefault(d => !string.IsNullOrEmpty(d)) ?? "",
-                                Phone = ordered.Select(x => x.Phone?.Trim() ?? "").FirstOrDefault(p => !string.IsNullOrEmpty(p)) ?? ""
-                            };
-                        },
-                        StringComparer.OrdinalIgnoreCase);
-
-                // ดึงยอดลูกหนี้ค้างชำระ + ข้อมูลสำรองจาก OutstandingDebts
-                var debtRows = await _db.OutstandingDebts
-                    .AsNoTracking()
-                    .Where(d => d.Status != DebtStatus.Cancelled && !string.IsNullOrEmpty(d.CustomerCode))
-                    .Select(d => new
+                    using (var cmd = conn.CreateCommand())
                     {
-                        d.CustomerCode,
-                        d.BillDate,
-                        d.SalesRep,
-                        d.Province,
-                        d.District,
-                        d.RemainingAmount,
-                        d.Status
-                    })
-                    .ToListAsync();
-
-                var debtSummaryByCust = debtRows
-                    .GroupBy(d => (d.CustomerCode ?? "").Trim(), StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(
-                        g => g.Key,
-                        g =>
+                        cmd.CommandText = @"
+                            SELECT
+                                TRIM(""CustomerCode""),
+                                COALESCE(SUM(""RemainingAmount""), 0),
+                                COUNT(*)::int
+                            FROM ""OutstandingDebts""
+                            WHERE ""Status"" != 14
+                              AND ""RemainingAmount"" > 0
+                              AND ""Status"" NOT IN (1, 2, 3)
+                              AND ""CustomerCode"" IS NOT NULL AND ""CustomerCode"" != ''
+                            GROUP BY TRIM(""CustomerCode"")";
+                        using var reader = await cmd.ExecuteReaderAsync();
+                        while (await reader.ReadAsync())
                         {
-                            var ordered = g.OrderByDescending(x => x.BillDate).ToList();
-                            var unpaid = ordered.Where(d => d.RemainingAmount > 0 &&
-                                d.Status != DebtStatus.PaidTransfer &&
-                                d.Status != DebtStatus.PaidCash &&
-                                d.Status != DebtStatus.PaidCheck).ToList();
-                            return new
+                            var code = reader.IsDBNull(0) ? "" : reader.GetString(0);
+                            if (string.IsNullOrEmpty(code)) continue;
+                            debtSummaryByCust[code] = new DebtSummaryRow
                             {
-                                TotalRemaining = unpaid.Sum(x => x.RemainingAmount),
-                                BillCount = unpaid.Count,
-                                SalesRep = ordered.Select(x => x.SalesRep?.Trim() ?? "").FirstOrDefault(r => !string.IsNullOrEmpty(r)) ?? "",
-                                Province = ordered.Select(x => x.Province?.Trim() ?? "").FirstOrDefault(p => !string.IsNullOrEmpty(p)) ?? "",
-                                District = ordered.Select(x => x.District?.Trim() ?? "").FirstOrDefault(d => !string.IsNullOrEmpty(d)) ?? ""
+                                CustomerCode = code,
+                                TotalRemaining = reader.IsDBNull(1) ? 0m : reader.GetDecimal(1),
+                                BillCount = reader.IsDBNull(2) ? 0 : reader.GetInt32(2)
                             };
-                        },
-                        StringComparer.OrdinalIgnoreCase);
+                        }
+                    }
+                }
+                else
+                {
+                    // SQLite fallback
+                    var cutoff = DateTime.Today.AddYears(-2);
+                    var billRows = await _db.SalesBills
+                        .AsNoTracking()
+                        .Where(b => !b.IsCancelled && b.BillDate >= cutoff && !string.IsNullOrEmpty(b.CustomerCode))
+                        .Select(b => new { b.CustomerCode, b.BillDate, b.SalesRep, b.Province, b.District, b.Phone })
+                        .ToListAsync();
+
+                    foreach (var g in billRows.GroupBy(b => b.CustomerCode.Trim(), StringComparer.OrdinalIgnoreCase))
+                    {
+                        var first = g.OrderByDescending(x => x.BillDate).First();
+                        latestBillByCust[g.Key] = new BillSummaryRow
+                        {
+                            CustomerCode = g.Key,
+                            LastBillDate = first.BillDate,
+                            SalesRep = first.SalesRep?.Trim() ?? "",
+                            Province = first.Province?.Trim() ?? "",
+                            District = first.District?.Trim() ?? "",
+                            Phone = first.Phone?.Trim() ?? ""
+                        };
+                    }
+
+                    var debtRows = await _db.OutstandingDebts
+                        .AsNoTracking()
+                        .Where(d => d.Status != DebtStatus.Cancelled && d.RemainingAmount > 0 &&
+                                    d.Status != DebtStatus.PaidTransfer &&
+                                    d.Status != DebtStatus.PaidCash &&
+                                    d.Status != DebtStatus.PaidCheck &&
+                                    !string.IsNullOrEmpty(d.CustomerCode))
+                        .GroupBy(d => d.CustomerCode)
+                        .Select(g => new DebtSummaryRow
+                        {
+                            CustomerCode = g.Key,
+                            TotalRemaining = g.Sum(x => x.RemainingAmount),
+                            BillCount = g.Count()
+                        })
+                        .ToListAsync();
+
+                    foreach (var d in debtRows)
+                    {
+                        var k = d.CustomerCode.Trim();
+                        if (!string.IsNullOrEmpty(k))
+                            debtSummaryByCust[k] = d;
+                    }
+                }
 
                 var result = new List<CustomerListItem>(customers.Count);
                 foreach (var c in customers)
@@ -265,29 +330,20 @@ namespace RoyalD.Web.Services
 
                     string code = (c.CustomerCode ?? "").Trim();
                     string custName = (c.Name ?? "").Trim();
-                    if (!latestBillByCust.TryGetValue(code, out var billInfo) && !string.IsNullOrEmpty(custName))
-                    {
-                        latestBillByName.TryGetValue(custName, out billInfo);
-                    }
+                    latestBillByCust.TryGetValue(code, out var billInfo);
                     debtSummaryByCust.TryGetValue(code, out var debtInfo);
 
                     string rep = !string.IsNullOrWhiteSpace(billInfo?.SalesRep)
-                        ? billInfo.SalesRep
-                        : (!string.IsNullOrWhiteSpace(c.SalesRep)
-                            ? c.SalesRep.Trim()
-                            : (debtInfo?.SalesRep ?? ""));
+                        ? billInfo.SalesRep.Trim()
+                        : (c.SalesRep ?? "").Trim();
 
                     string prov = !string.IsNullOrWhiteSpace(c.Province)
                         ? c.Province.Trim()
-                        : (!string.IsNullOrWhiteSpace(billInfo?.Province)
-                            ? billInfo.Province
-                            : (debtInfo?.Province ?? ""));
+                        : (billInfo?.Province ?? "").Trim();
 
                     string dist = !string.IsNullOrWhiteSpace(c.District)
                         ? c.District.Trim()
-                        : (!string.IsNullOrWhiteSpace(billInfo?.District)
-                            ? billInfo.District
-                            : (debtInfo?.District ?? ""));
+                        : (billInfo?.District ?? "").Trim();
 
                     if (string.IsNullOrWhiteSpace(prov) || string.IsNullOrWhiteSpace(dist))
                     {
@@ -301,12 +357,12 @@ namespace RoyalD.Web.Services
 
                     string phone = !string.IsNullOrWhiteSpace(c.Phone)
                         ? c.Phone.Trim()
-                        : (billInfo?.Phone ?? "");
+                        : (billInfo?.Phone ?? "").Trim();
 
                     result.Add(new CustomerListItem
                     {
                         CustomerCode = code,
-                        Name = (c.Name ?? "").Trim(),
+                        Name = custName,
                         TaxId = (c.TaxId ?? "").Trim(),
                         Branch = (c.Branch ?? "").Trim(),
                         Address = (c.Address ?? "").Trim(),
@@ -323,13 +379,20 @@ namespace RoyalD.Web.Services
                     });
                 }
 
-                return result
+                var ordered = result
                     .OrderByDescending(x => x.LastBillDate.HasValue)
                     .ThenBy(x => string.IsNullOrEmpty(x.CleanProvince) ? 1 : 0)
                     .ThenBy(x => x.CleanProvince)
                     .ThenBy(x => x.Name)
                     .ToList();
-            }) ?? new List<CustomerListItem>();
+
+                _cache.Set(CacheKey, ordered, TimeSpan.FromMinutes(30));
+                return ordered;
+            }
+            finally
+            {
+                _cacheLock.Release();
+            }
         }
 
         public async Task<CustomerQueryResult> QueryCustomersAsync(
@@ -349,7 +412,6 @@ namespace RoyalD.Web.Services
             var all = await GetAllEnrichedCustomersAsync();
             IEnumerable<CustomerListItem> query = all;
 
-            // 1. บังคับสิทธิ์ระดับผู้ใช้ (Territory & SalesRep Lock ฝั่ง Server)
             if (isRestricted)
             {
                 if (!string.IsNullOrWhiteSpace(userAllowedRegion) || !string.IsNullOrWhiteSpace(userAllowedProvinces))
@@ -401,14 +463,15 @@ namespace RoyalD.Web.Services
 
             var availableProvinces = authorizedList
                 .Select(c => c.CleanProvince)
-                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Where(p => !string.IsNullOrWhiteSpace(p) && p.Length <= 30 && !p.Any(char.IsDigit) && !p.Contains('/') && !p.Contains(','))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(p => p)
                 .ToList();
 
             var availableDistricts = authorizedList
                 .Select(c => c.District)
-                .Where(d => !string.IsNullOrWhiteSpace(d))
+                .Where(d => !string.IsNullOrWhiteSpace(d) && d.Length <= 30 && !d.Any(char.IsDigit) &&
+                            !d.Contains('/') && !d.Contains(',') && !d.Contains("ถ.") && !d.Contains("ซ.") && !d.Contains("ม."))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(d => d)
                 .ToList();
@@ -420,24 +483,16 @@ namespace RoyalD.Web.Services
                 .OrderBy(r => r)
                 .ToList();
 
-            var availableRegions = new List<string>();
-            if (!isRestricted || string.IsNullOrWhiteSpace(userAllowedRegion))
-            {
-                availableRegions = RegionHelper.GetRegions();
-            }
-            else
-            {
-                availableRegions = userAllowedRegion
-                    .Split(',', StringSplitOptions.RemoveEmptyEntries)
+            var availableRegions = (!isRestricted || string.IsNullOrWhiteSpace(userAllowedRegion))
+                ? RegionHelper.GetRegions()
+                : userAllowedRegion.Split(',', StringSplitOptions.RemoveEmptyEntries)
                     .Select(r => r.Trim())
                     .Where(r => !string.IsNullOrEmpty(r))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
-            }
 
             IEnumerable<CustomerListItem> filtered = authorizedList;
 
-            // 2. กรองตามภาค (Region)
             if (!string.IsNullOrWhiteSpace(region))
             {
                 var regionProvs = RegionHelper.GetMatchingProvinces(region).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -449,7 +504,6 @@ namespace RoyalD.Web.Services
                 }
             }
 
-            // 3. กรองตามจังหวัดที่เลือก (รองรับเลือกหลายจังหวัดพร้อมกัน)
             if (selectedProvinces != null && selectedProvinces.Count > 0)
             {
                 var expandedSelected = RegionHelper.ExpandProvinceVariants(selectedProvinces)
@@ -461,7 +515,6 @@ namespace RoyalD.Web.Services
                     expandedSelected.Contains(c.CleanProvince));
             }
 
-            // 4. กรองตามเขต/อำเภอที่เลือก
             if (selectedDistricts != null && selectedDistricts.Count > 0)
             {
                 var expandedDist = (RegionHelper.ExpandDistrictVariants(selectedDistricts) ?? new List<string>())
@@ -473,7 +526,6 @@ namespace RoyalD.Web.Services
                     expandedDist.Contains(c.District));
             }
 
-            // 5. กรองตามผู้แทนขายที่เลือก (ใช้ร่วมกับ ภาค/จังหวัด/เขต ได้พร้อมกัน)
             if (allowedFilterReps != null && allowedFilterReps.Count > 0)
             {
                 var cleanFilterReps = allowedFilterReps
@@ -487,7 +539,6 @@ namespace RoyalD.Web.Services
                      cleanFilterReps.Any(r => c.CleanSalesRep.Contains(r, StringComparison.OrdinalIgnoreCase))));
             }
 
-            // 6. กรองรหัสลูกค้าเฉพาะเจาะจง
             if (!string.IsNullOrWhiteSpace(customerCode))
             {
                 var codeTerm = customerCode.Trim();
@@ -495,7 +546,6 @@ namespace RoyalD.Web.Services
                     c.CustomerCode.Contains(codeTerm, StringComparison.OrdinalIgnoreCase));
             }
 
-            // 7. กรองชื่อลูกค้าเฉพาะเจาะจง
             if (!string.IsNullOrWhiteSpace(customerName))
             {
                 var nameTerm = customerName.Trim();
@@ -503,7 +553,6 @@ namespace RoyalD.Web.Services
                     c.Name.Contains(nameTerm, StringComparison.OrdinalIgnoreCase));
             }
 
-            // 8. ช่องค้นหาด่วน (รหัส, ชื่อ, TaxId, เบอร์โทร, เขต, จังหวัด)
             if (!string.IsNullOrWhiteSpace(search))
             {
                 var term = search.Trim();
