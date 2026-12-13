@@ -62,7 +62,7 @@ namespace RoyalD.Web.Controllers
             string[]? districts = null,
             string[]? salesReps = null,
             int page = 1,
-            int pageSize = 50)
+            int pageSize = 30)
         {
             var (isRestricted, allowedRegion, allowedProvinces, allowedDistricts, assignedReps) = await GetUserScopeAsync();
 
@@ -128,7 +128,7 @@ namespace RoyalD.Web.Controllers
             string[]? districts = null,
             string[]? salesReps = null,
             int page = 1,
-            int pageSize = 50)
+            int pageSize = 30)
         {
             var (isRestricted, allowedRegion, allowedProvinces, allowedDistricts, assignedReps) = await GetUserScopeAsync();
 
