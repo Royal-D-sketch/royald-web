@@ -173,6 +173,20 @@ namespace RoyalD.Web.Services
             {
                 _logger.LogWarning("Prewarm Reps: {Msg}", ex.Message);
             }
+
+            // 7. Customer Master Cache
+            try
+            {
+                var custSvc = scope.ServiceProvider.GetService<CustomerService>();
+                if (custSvc != null)
+                {
+                    await custSvc.GetAllEnrichedCustomersAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Prewarm CustomerMaster: {Msg}", ex.Message);
+            }
         }
     }
 }

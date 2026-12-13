@@ -145,7 +145,7 @@ namespace RoyalD.Web.Services
         {
             return await _cache.GetOrCreateAsync(CacheKey, async entry =>
             {
-                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10);
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
 
                 var customers = await _db.Customers
                     .AsNoTracking()
@@ -164,10 +164,11 @@ namespace RoyalD.Web.Services
                     })
                     .ToListAsync();
 
-                // ดึงผู้แทนขาย จังหวัด เขต/อำเภอ เบอร์โทร ล่าสุดต่อรหัสลูกค้าจาก SalesBills
+                // ดึงผู้แทนขาย จังหวัด เขต/อำเภอ เบอร์โทร ล่าสุดต่อรหัสลูกค้าจาก SalesBills (ย้อนหลัง 2 ปีเพื่อความเร็ว)
+                var cutoffBillDate = DateTime.Today.AddYears(-2);
                 var billRows = await _db.SalesBills
                     .AsNoTracking()
-                    .Where(b => !b.IsCancelled && !string.IsNullOrEmpty(b.CustomerCode))
+                    .Where(b => !b.IsCancelled && b.BillDate >= cutoffBillDate && !string.IsNullOrEmpty(b.CustomerCode))
                     .Select(b => new
                     {
                         b.CustomerCode,
