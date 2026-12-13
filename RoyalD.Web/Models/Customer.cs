@@ -31,6 +31,9 @@ namespace RoyalD.Web.Models
         [MaxLength(200)]
         public string Phone { get; set; } = string.Empty;
 
+        [MaxLength(200)]
+        public string SalesRep { get; set; } = string.Empty;
+
         // Navigation
         public ICollection<SalesBill> SalesBills { get; set; } = new List<SalesBill>();
         public ICollection<OutstandingDebt> OutstandingDebts { get; set; } = new List<OutstandingDebt>();

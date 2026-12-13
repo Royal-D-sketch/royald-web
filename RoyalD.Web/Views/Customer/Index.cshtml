@@ -1,0 +1,781 @@
+@model List<RoyalD.Web.Services.CustomerListItem>
+@using System.Security.Claims
+@{
+    ViewData["Title"] = "ข้อมูลลูกค้า (Customer Master)";
+
+    var roleClaim = ViewContext.HttpContext.User.FindFirst(ClaimTypes.Role)?.Value ?? "";
+    bool isAdmin = User.IsInRole("admin") || User.IsInRole("Admin") || (User.Identity?.Name?.ToLower() == "admin") || (User.Identity?.Name?.ToLower() == "art") || roleClaim.ToLower() == "admin";
+    var positionClaim = ViewContext.HttpContext.User.FindFirst("Position")?.Value ?? "";
+    bool isSalesRep = !isAdmin && (positionClaim == "ผู้แทนขาย" || positionClaim == "พนักงานขาย" || positionClaim.Contains("ผู้แทน") || positionClaim.Contains("พนักงานขาย"));
+    var canCaptureClaim = ViewContext.HttpContext.User.FindFirst("CanScreenCapture")?.Value;
+    bool isManager = positionClaim.Contains("ผู้จัดการ") || positionClaim.ToLower().Contains("manager") || roleClaim.ToLower() == "manager";
+    bool canScreenCapture = (isAdmin || isManager || canCaptureClaim == "true") && !isSalesRep;
+
+    var availableProvinces = ViewBag.AvailableProvinces as List<string> ?? new List<string>();
+    var availableSalesReps = ViewBag.AvailableSalesReps as List<string> ?? new List<string>();
+    var selectedProvinces = ViewBag.SelectedProvinces as List<string> ?? new List<string>();
+    var selectedSalesReps = ViewBag.SelectedSalesReps as List<string> ?? new List<string>();
+
+    string search = ViewBag.Search as string ?? "";
+    string customerCode = ViewBag.CustomerCode as string ?? "";
+    string customerName = ViewBag.CustomerName as string ?? "";
+    int totalCount = ViewBag.TotalCount ?? 0;
+    int curPage = ViewBag.Page ?? 1;
+    int pageSize = ViewBag.PageSize ?? 50;
+    int totalPages = ViewBag.TotalPages ?? 1;
+    bool isRestricted = ViewBag.IsRestricted ?? false;
+    string? allowedRegion = ViewBag.AllowedRegion as string;
+    string? allowedProvinces = ViewBag.AllowedProvinces as string;
+    string? allowedDistricts = ViewBag.AllowedDistricts as string;
+}
+
+<style>
+    .cust-filter-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+    .cust-table th {
+        background: #f8fafc;
+        color: #334155;
+        font-weight: 700;
+        font-size: 0.85rem;
+        white-space: nowrap;
+        border-bottom: 2px solid #e2e8f0;
+    }
+    .cust-table td {
+        vertical-align: middle;
+        font-size: 0.9rem;
+    }
+    .cust-code-badge {
+        font-family: 'Consolas', 'Courier New', monospace;
+        font-weight: 700;
+        background: #eff6ff;
+        color: #1d4ed8;
+        padding: 3px 8px;
+        border-radius: 6px;
+        border: 1px solid #bfdbfe;
+        display: inline-block;
+    }
+    .tax-badge {
+        font-family: 'Consolas', 'Courier New', monospace;
+        font-size: 0.84rem;
+        color: #475569;
+    }
+    .multi-dd-menu {
+        max-height: 280px;
+        overflow-y: auto;
+        min-width: 240px;
+        padding: 8px;
+    }
+    .multi-dd-item {
+        padding: 4px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+    }
+    .multi-dd-item:hover {
+        background: #f1f5f9;
+    }
+    .cust-mobile-card {
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        background: #fff;
+        padding: 14px;
+        margin-bottom: 12px;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+    }
+    @@if (!canScreenCapture)
+    {
+        <text>
+        .protected-data-zone {
+            -webkit-user-select: none !important;
+            -moz-user-select: none !important;
+            -ms-user-select: none !important;
+            user-select: none !important;
+        }
+        </text>
+    }
+</style>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h4 class="fw-bold mb-1 text-dark">
+            <i class="bi bi-person-lines-fill text-primary me-2"></i>ข้อมูลลูกค้า (Customer Master)
+        </h4>
+        <div class="text-muted small">
+            ตรวจสอบรหัสลูกค้า ชื่อร้าน เลขผู้เสียภาษี ที่อยู่เปิดบิล/จัดส่ง และผู้แทนขาย ก่อนเปิดออเดอร์
+        </div>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2 fs-6" id="totalCountBadge">
+            พบ <span id="totalCountNum">@totalCount.ToString("N0")</span> ราย
+        </span>
+    </div>
+</div>
+
+@if (isRestricted && (!string.IsNullOrWhiteSpace(allowedRegion) || !string.IsNullOrWhiteSpace(allowedProvinces) || !string.IsNullOrWhiteSpace(allowedDistricts)))
+{
+    <div class="alert alert-info py-2 px-3 mb-3 small d-flex align-items-center gap-2">
+        <i class="bi bi-shield-lock-fill fs-5"></i>
+        <div>
+            <strong>ขอบเขตสิทธิ์การเข้าดูของคุณ:</strong>
+            @if (!string.IsNullOrWhiteSpace(allowedRegion)) { <span class="badge bg-info text-dark me-1">ภาค: @allowedRegion</span> }
+            @if (!string.IsNullOrWhiteSpace(allowedProvinces)) { <span class="badge bg-light text-dark border me-1">จังหวัด: @allowedProvinces</span> }
+            @if (!string.IsNullOrWhiteSpace(allowedDistricts)) { <span class="badge bg-light text-dark border me-1">เขต/อำเภอ: @allowedDistricts</span> }
+        </div>
+    </div>
+}
+
+<!-- Filter Bar -->
+<div class="cust-filter-card p-3 mb-3">
+    <form id="customerFilterForm" method="get" action="/Customer">
+        <div class="row g-2 align-items-end">
+            <div class="col-12 col-md-4 col-lg-3">
+                <label class="form-label small fw-bold text-secondary mb-1">
+                    <i class="bi bi-search me-1"></i>ค้นหาด่วน (รหัส / ชื่อ / Tax ID / โทร)
+                </label>
+                <input type="text" class="form-control form-control-sm" id="searchInput" name="search"
+                       value="@search" placeholder="พิมพ์คำค้นหา..." autocomplete="off" />
+            </div>
+
+            <div class="col-6 col-md-2 col-lg-2">
+                <label class="form-label small fw-bold text-secondary mb-1">รหัสลูกค้า</label>
+                <input type="text" class="form-control form-control-sm" id="customerCodeInput" name="customerCode"
+                       value="@customerCode" placeholder="เช่น C001..." autocomplete="off" />
+            </div>
+
+            <div class="col-6 col-md-3 col-lg-2">
+                <label class="form-label small fw-bold text-secondary mb-1">ชื่อลูกค้า</label>
+                <input type="text" class="form-control form-control-sm" id="customerNameInput" name="customerName"
+                       value="@customerName" placeholder="ชื่อร้าน / บริษัท..." autocomplete="off" />
+            </div>
+
+            <!-- Multi-select จังหวัด -->
+            <div class="col-6 col-md-3 col-lg-2">
+                <label class="form-label small fw-bold text-secondary mb-1">จังหวัด</label>
+                <div class="dropdown">
+                    <button class="btn btn-outline-secondary btn-sm dropdown-toggle w-100 text-start d-flex justify-content-between align-items-center bg-white text-dark"
+                            type="button" id="provinceDropdownBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside">
+                        <span class="text-truncate" id="provinceBtnLabel">
+                            @(selectedProvinces.Count > 0 ? $"เลือกแล้ว {selectedProvinces.Count} จังหวัด" : "ทุกจังหวัด")
+                        </span>
+                    </button>
+                    <div class="dropdown-menu multi-dd-menu shadow" aria-labelledby="provinceDropdownBtn">
+                        <input type="text" class="form-control form-control-sm mb-2" id="provQuickSearch" placeholder="ค้นหาจังหวัด..." autocomplete="off" />
+                        <div id="provinceCheckboxList">
+                            @foreach (var prov in availableProvinces)
+                            {
+                                bool isChecked = selectedProvinces.Contains(prov, StringComparer.OrdinalIgnoreCase);
+                                <label class="form-check multi-dd-item d-flex align-items-center gap-2 mb-0">
+                                    <input class="form-check-input prov-checkbox mt-0" type="checkbox" name="provinces" value="@prov" @(isChecked ? "checked" : "") />
+                                    <span class="form-check-label small">@prov</span>
+                                </label>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Multi-select ผู้แทนขาย -->
+            <div class="col-6 col-md-3 col-lg-2">
+                <label class="form-label small fw-bold text-secondary mb-1">ผู้แทนขาย</label>
+                <div class="dropdown">
+                    <button class="btn btn-outline-secondary btn-sm dropdown-toggle w-100 text-start d-flex justify-content-between align-items-center bg-white text-dark"
+                            type="button" id="repDropdownBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside">
+                        <span class="text-truncate" id="repBtnLabel">
+                            @(selectedSalesReps.Count > 0 ? $"เลือกแล้ว {selectedSalesReps.Count} คน" : "ผู้แทนทั้งหมด")
+                        </span>
+                    </button>
+                    <div class="dropdown-menu multi-dd-menu shadow" aria-labelledby="repDropdownBtn">
+                        <input type="text" class="form-control form-control-sm mb-2" id="repQuickSearch" placeholder="ค้นหาผู้แทน..." autocomplete="off" />
+                        <div id="repCheckboxList">
+                            @foreach (var rep in availableSalesReps)
+                            {
+                                bool isChecked = selectedSalesReps.Contains(rep, StringComparer.OrdinalIgnoreCase);
+                                <label class="form-check multi-dd-item d-flex align-items-center gap-2 mb-0">
+                                    <input class="form-check-input rep-checkbox mt-0" type="checkbox" name="salesReps" value="@rep" @(isChecked ? "checked" : "") />
+                                    <span class="form-check-label small">@rep</span>
+                                </label>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 col-lg-1 d-flex gap-1">
+                <button type="button" id="resetFilterBtn" class="btn btn-outline-danger btn-sm w-100" title="ล้างตัวกรอง">
+                    <i class="bi bi-arrow-counterclockwise"></i> ล้าง
+                </button>
+            </div>
+        </div>
+    </form>
+</div>
+
+<!-- Loading Indicator -->
+<div id="searchLoadingBar" class="text-center py-2 d-none">
+    <div class="spinner-border spinner-border-sm text-primary me-1" role="status"></div>
+    <span class="small text-muted">กำลังค้นหา...</span>
+</div>
+
+<!-- Desktop Table View -->
+<div class="card border-0 shadow-sm d-none d-md-block protected-data-zone">
+    <div class="table-responsive">
+        <table class="table table-hover cust-table mb-0">
+            <thead>
+                <tr>
+                    <th>รหัสลูกค้า</th>
+                    <th>ชื่อลูกค้า / สาขา</th>
+                    <th>เลขประจำตัวผู้เสียภาษี</th>
+                    <th>ที่อยู่</th>
+                    <th>จังหวัด / เขต(อำเภอ)</th>
+                    <th>เบอร์โทร</th>
+                    <th>ผู้แทนขาย</th>
+                    <th class="text-center">รายละเอียด</th>
+                </tr>
+            </thead>
+            <tbody id="customerTableBody">
+                @if (Model.Count == 0)
+                {
+                    <tr>
+                        <td colspan="8" class="text-center py-5 text-muted">
+                            <i class="bi bi-inbox fs-2 d-block mb-2"></i>
+                            ไม่พบข้อมูลลูกค้าตามเงื่อนไขที่ค้นหา
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    foreach (var c in Model)
+                    {
+                        <tr>
+                            <td>
+                                <span class="cust-code-badge">@c.CustomerCode</span>
+                            </td>
+                            <td>
+                                <div class="fw-bold text-dark">@c.Name</div>
+                                @if (!string.IsNullOrWhiteSpace(c.Branch))
+                                {
+                                    <div class="small text-muted">สาขา: @c.Branch</div>
+                                }
+                                @if (c.OutstandingBillCount > 0)
+                                {
+                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle mt-1" style="font-size:0.75rem;">
+                                        ค้างชำระ @c.OutstandingBillCount บิล (@c.OutstandingAmount.ToString("N2") ฿)
+                                    </span>
+                                }
+                            </td>
+                            <td>
+                                <span class="tax-badge">@(string.IsNullOrWhiteSpace(c.TaxId) ? "-" : c.TaxId)</span>
+                            </td>
+                            <td style="max-width: 280px;">
+                                <div class="small text-dark text-truncate" title="@c.Address">
+                                    @(string.IsNullOrWhiteSpace(c.Address) ? "-" : c.Address)
+                                </div>
+                                @if (c.HasDifferentDeliveryAddress)
+                                {
+                                    <div class="small text-danger fw-semibold mt-1">
+                                        <i class="bi bi-truck me-1"></i>มีที่อยู่จัดส่งแยกต่างหาก
+                                    </div>
+                                }
+                            </td>
+                            <td>
+                                <div class="fw-semibold text-dark">@(string.IsNullOrWhiteSpace(c.CleanProvince) ? "-" : c.CleanProvince)</div>
+                                @if (!string.IsNullOrWhiteSpace(c.District))
+                                {
+                                    <div class="small text-muted">@c.District</div>
+                                }
+                            </td>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(c.Phone))
+                                {
+                                    <a href="tel:@c.Phone" class="text-decoration-none text-dark small">
+                                        <i class="bi bi-telephone text-success me-1"></i>@c.Phone
+                                    </a>
+                                }
+                                else
+                                {
+                                    <span class="text-muted small">-</span>
+                                }
+                            </td>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(c.SalesRep))
+                                {
+                                    <span class="badge bg-light text-dark border">@c.SalesRep</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted small">-</span>
+                                }
+                            </td>
+                            <td class="text-center">
+                                <button type="button" class="btn btn-sm btn-outline-primary btn-view-detail"
+                                        data-code="@c.CustomerCode"
+                                        data-name="@c.Name"
+                                        data-branch="@c.Branch"
+                                        data-taxid="@c.TaxId"
+                                        data-address="@c.Address"
+                                        data-delivery="@c.DeliveryAddress"
+                                        data-district="@c.District"
+                                        data-province="@c.CleanProvince"
+                                        data-phone="@c.Phone"
+                                        data-rep="@c.SalesRep"
+                                        data-lastbill="@(c.LastBillDate?.ToString("dd/MM/yyyy") ?? "-")"
+                                        data-outstanding="@c.OutstandingAmount.ToString("N2")"
+                                        data-billcount="@c.OutstandingBillCount">
+                                    <i class="bi bi-eye"></i> ดูข้อมูล
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Mobile Card View -->
+<div class="d-md-none protected-data-zone" id="customerMobileList">
+    @if (Model.Count == 0)
+    {
+        <div class="text-center py-5 text-muted bg-white rounded-3 border">
+            <i class="bi bi-inbox fs-2 d-block mb-2"></i>
+            ไม่พบข้อมูลลูกค้าตามเงื่อนไขที่ค้นหา
+        </div>
+    }
+    else
+    {
+        foreach (var c in Model)
+        {
+            <div class="cust-mobile-card">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <span class="cust-code-badge">@c.CustomerCode</span>
+                    @if (!string.IsNullOrWhiteSpace(c.SalesRep))
+                    {
+                        <span class="badge bg-light text-dark border">@c.SalesRep</span>
+                    }
+                </div>
+                <div class="fw-bold text-dark fs-6 mb-1">@c.Name</div>
+                @if (!string.IsNullOrWhiteSpace(c.Branch))
+                {
+                    <div class="small text-muted mb-1">สาขา: @c.Branch</div>
+                }
+                <div class="small text-secondary mb-1">
+                    <strong>เลขผู้เสียภาษี:</strong> @(string.IsNullOrWhiteSpace(c.TaxId) ? "-" : c.TaxId)
+                </div>
+                <div class="small text-secondary mb-1">
+                    <strong>พื้นที่:</strong> @(string.IsNullOrWhiteSpace(c.District) ? "" : c.District + ", ")@c.CleanProvince
+                </div>
+                <div class="small text-secondary mb-2">
+                    <strong>ที่อยู่:</strong> @(string.IsNullOrWhiteSpace(c.Address) ? "-" : c.Address)
+                </div>
+                @if (c.HasDifferentDeliveryAddress)
+                {
+                    <div class="small text-danger fw-semibold mb-2">
+                        <i class="bi bi-truck me-1"></i>ที่อยู่จัดส่ง: @c.DeliveryAddress
+                    </div>
+                }
+                <div class="d-flex justify-content-between align-items-center pt-2 border-top">
+                    @if (!string.IsNullOrWhiteSpace(c.Phone))
+                    {
+                        <a href="tel:@c.Phone" class="btn btn-sm btn-outline-success">
+                            <i class="bi bi-telephone me-1"></i>@c.Phone
+                        </a>
+                    }
+                    else
+                    {
+                        <span class="small text-muted">ไม่มีเบอร์โทร</span>
+                    }
+                    <button type="button" class="btn btn-sm btn-primary btn-view-detail"
+                            data-code="@c.CustomerCode"
+                            data-name="@c.Name"
+                            data-branch="@c.Branch"
+                            data-taxid="@c.TaxId"
+                            data-address="@c.Address"
+                            data-delivery="@c.DeliveryAddress"
+                            data-district="@c.District"
+                            data-province="@c.CleanProvince"
+                            data-phone="@c.Phone"
+                            data-rep="@c.SalesRep"
+                            data-lastbill="@(c.LastBillDate?.ToString("dd/MM/yyyy") ?? "-")"
+                            data-outstanding="@c.OutstandingAmount.ToString("N2")"
+                            data-billcount="@c.OutstandingBillCount">
+                        รายละเอียด
+                    </button>
+                </div>
+            </div>
+        }
+    }
+</div>
+
+<!-- Pagination -->
+<nav class="mt-3 d-flex justify-content-between align-items-center flex-wrap gap-2" id="paginationContainer">
+    <div class="small text-muted" id="pageInfoText">
+        หน้า @curPage จาก @(totalPages > 0 ? totalPages : 1) (ทั้งหมด @totalCount.ToString("N0") ราย)
+    </div>
+    <ul class="pagination pagination-sm mb-0" id="paginationList">
+        @if (totalPages > 1)
+        {
+            <li class="page-item @(curPage <= 1 ? "disabled" : "")">
+                <a class="page-link" href="#" data-page="@(curPage - 1)">ก่อนหน้า</a>
+            </li>
+            @for (int p = Math.Max(1, curPage - 2); p <= Math.Min(totalPages, curPage + 2); p++)
+            {
+                <li class="page-item @(p == curPage ? "active" : "")">
+                    <a class="page-link" href="#" data-page="@p">@p</a>
+                </li>
+            }
+            <li class="page-item @(curPage >= totalPages ? "disabled" : "")">
+                <a class="page-link" href="#" data-page="@(curPage + 1)">ถัดไป</a>
+            </li>
+        }
+    </ul>
+</nav>
+
+<!-- Customer Detail Modal -->
+<div class="modal fade" id="customerDetailModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content protected-data-zone">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-person-vcard me-2"></i>รายละเอียดลูกค้า
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <div class="small text-muted">รหัสลูกค้า</div>
+                        <div class="fs-5 fw-bold text-primary" id="mdCode">-</div>
+                    </div>
+                    <div class="col-md-8">
+                        <div class="small text-muted">ชื่อลูกค้า</div>
+                        <div class="fs-5 fw-bold text-dark" id="mdName">-</div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="small text-muted">เลขประจำตัวผู้เสียภาษี</div>
+                        <div class="fw-semibold" id="mdTaxId">-</div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="small text-muted">สาขา</div>
+                        <div class="fw-semibold" id="mdBranch">-</div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="small text-muted">ผู้แทนขายดูแล</div>
+                        <div class="fw-semibold text-primary" id="mdRep">-</div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="small text-muted">จังหวัด / เขต(อำเภอ)</div>
+                        <div class="fw-semibold" id="mdLocation">-</div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="small text-muted">เบอร์โทร</div>
+                        <div class="fw-semibold" id="mdPhone">-</div>
+                    </div>
+                    <div class="col-12">
+                        <div class="p-2 rounded bg-light border">
+                            <div class="small text-muted fw-bold">ที่อยู่เปิดบิล / ออกใบกำกับภาษี</div>
+                            <div class="text-dark" id="mdAddress">-</div>
+                        </div>
+                    </div>
+                    <div class="col-12" id="mdDeliveryWrap">
+                        <div class="p-2 rounded bg-warning-subtle border border-warning-subtle">
+                            <div class="small text-warning-emphasis fw-bold">
+                                <i class="bi bi-truck me-1"></i>ที่อยู่จัดส่ง (Delivery Address)
+                            </div>
+                            <div class="text-dark" id="mdDelivery">-</div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="small text-muted">วันที่เปิดบิลล่าสุด</div>
+                        <div class="fw-semibold" id="mdLastBill">-</div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="small text-muted">ยอดลูกหนี้ค้างชำระปัจจุบัน</div>
+                        <div class="fw-bold text-danger" id="mdOutstanding">-</div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <a id="mdDebtorLink" href="/Debtor" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-credit-card-2-front me-1"></i>ดูการ์ดลูกหนี้
+                </a>
+                <a id="mdBillLink" href="/SalesBill" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-receipt me-1"></i>ดูบิลขายลูกค้านี้
+                </a>
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">ปิด</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+(function () {
+    let currentPage = @curPage;
+    let debounceTimer = null;
+    let activeController = null;
+
+    const searchInput = document.getElementById('searchInput');
+    const codeInput = document.getElementById('customerCodeInput');
+    const nameInput = document.getElementById('customerNameInput');
+    const loadingBar = document.getElementById('searchLoadingBar');
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function updateDropdownLabels() {
+        const provChecked = document.querySelectorAll('.prov-checkbox:checked');
+        document.getElementById('provinceBtnLabel').textContent =
+            provChecked.length > 0 ? `เลือกแล้ว ${provChecked.length} จังหวัด` : 'ทุกจังหวัด';
+
+        const repChecked = document.querySelectorAll('.rep-checkbox:checked');
+        document.getElementById('repBtnLabel').textContent =
+            repChecked.length > 0 ? `เลือกแล้ว ${repChecked.length} คน` : 'ผู้แทนทั้งหมด';
+    }
+
+    function buildQueryParams(pageNum) {
+        const params = new URLSearchParams();
+        if (searchInput.value.trim()) params.append('search', searchInput.value.trim());
+        if (codeInput.value.trim()) params.append('customerCode', codeInput.value.trim());
+        if (nameInput.value.trim()) params.append('customerName', nameInput.value.trim());
+
+        document.querySelectorAll('.prov-checkbox:checked').forEach(cb => params.append('provinces', cb.value));
+        document.querySelectorAll('.rep-checkbox:checked').forEach(cb => params.append('salesReps', cb.value));
+
+        params.append('page', pageNum);
+        params.append('pageSize', '@pageSize');
+        return params;
+    }
+
+    function renderResults(data) {
+        document.getElementById('totalCountNum').textContent = (data.totalCount || 0).toLocaleString();
+        const totalPages = data.totalPages > 0 ? data.totalPages : 1;
+        document.getElementById('pageInfoText').textContent =
+            `หน้า ${data.page} จาก ${totalPages} (ทั้งหมด ${(data.totalCount || 0).toLocaleString()} ราย)`;
+
+        const tbody = document.getElementById('customerTableBody');
+        const mobileList = document.getElementById('customerMobileList');
+
+        if (!data.items || data.items.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="8" class="text-center py-5 text-muted"><i class="bi bi-inbox fs-2 d-block mb-2"></i>ไม่พบข้อมูลลูกค้าตามเงื่อนไขที่ค้นหา</td></tr>`;
+            mobileList.innerHTML = `<div class="text-center py-5 text-muted bg-white rounded-3 border"><i class="bi bi-inbox fs-2 d-block mb-2"></i>ไม่พบข้อมูลลูกค้าตามเงื่อนไขที่ค้นหา</div>`;
+        } else {
+            tbody.innerHTML = data.items.map(c => {
+                const lastBillStr = c.lastBillDate ? new Date(c.lastBillDate).toLocaleDateString('th-TH') : '-';
+                const debtBadge = c.outstandingBillCount > 0
+                    ? `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle mt-1" style="font-size:0.75rem;">ค้างชำระ ${c.outstandingBillCount} บิล (${Number(c.outstandingAmount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ฿)</span>`
+                    : '';
+                const diffDeliv = c.hasDifferentDeliveryAddress
+                    ? `<div class="small text-danger fw-semibold mt-1"><i class="bi bi-truck me-1"></i>มีที่อยู่จัดส่งแยกต่างหาก</div>`
+                    : '';
+                const phoneHtml = c.phone
+                    ? `<a href="tel:${escapeHtml(c.phone)}" class="text-decoration-none text-dark small"><i class="bi bi-telephone text-success me-1"></i>${escapeHtml(c.phone)}</a>`
+                    : `<span class="text-muted small">-</span>`;
+                const repHtml = c.salesRep
+                    ? `<span class="badge bg-light text-dark border">${escapeHtml(c.salesRep)}</span>`
+                    : `<span class="text-muted small">-</span>`;
+
+                return `<tr>
+                    <td><span class="cust-code-badge">${escapeHtml(c.customerCode)}</span></td>
+                    <td>
+                        <div class="fw-bold text-dark">${escapeHtml(c.name)}</div>
+                        ${c.branch ? `<div class="small text-muted">สาขา: ${escapeHtml(c.branch)}</div>` : ''}
+                        ${debtBadge}
+                    </td>
+                    <td><span class="tax-badge">${escapeHtml(c.taxId || '-')}</span></td>
+                    <td style="max-width:280px;">
+                        <div class="small text-dark text-truncate" title="${escapeHtml(c.address)}">${escapeHtml(c.address || '-')}</div>
+                        ${diffDeliv}
+                    </td>
+                    <td>
+                        <div class="fw-semibold text-dark">${escapeHtml(c.cleanProvince || '-')}</div>
+                        ${c.district ? `<div class="small text-muted">${escapeHtml(c.district)}</div>` : ''}
+                    </td>
+                    <td>${phoneHtml}</td>
+                    <td>${repHtml}</td>
+                    <td class="text-center">
+                        <button type="button" class="btn btn-sm btn-outline-primary btn-view-detail"
+                            data-code="${escapeHtml(c.customerCode)}"
+                            data-name="${escapeHtml(c.name)}"
+                            data-branch="${escapeHtml(c.branch)}"
+                            data-taxid="${escapeHtml(c.taxId)}"
+                            data-address="${escapeHtml(c.address)}"
+                            data-delivery="${escapeHtml(c.deliveryAddress)}"
+                            data-district="${escapeHtml(c.district)}"
+                            data-province="${escapeHtml(c.cleanProvince)}"
+                            data-phone="${escapeHtml(c.phone)}"
+                            data-rep="${escapeHtml(c.salesRep)}"
+                            data-lastbill="${escapeHtml(lastBillStr)}"
+                            data-outstanding="${Number(c.outstandingAmount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}"
+                            data-billcount="${c.outstandingBillCount}">
+                            <i class="bi bi-eye"></i> ดูข้อมูล
+                        </button>
+                    </td>
+                </tr>`;
+            }).join('');
+
+            mobileList.innerHTML = data.items.map(c => {
+                const lastBillStr = c.lastBillDate ? new Date(c.lastBillDate).toLocaleDateString('th-TH') : '-';
+                return `<div class="cust-mobile-card">
+                    <div class="d-flex justify-content-between align-items-start mb-2">
+                        <span class="cust-code-badge">${escapeHtml(c.customerCode)}</span>
+                        ${c.salesRep ? `<span class="badge bg-light text-dark border">${escapeHtml(c.salesRep)}</span>` : ''}
+                    </div>
+                    <div class="fw-bold text-dark fs-6 mb-1">${escapeHtml(c.name)}</div>
+                    ${c.branch ? `<div class="small text-muted mb-1">สาขา: ${escapeHtml(c.branch)}</div>` : ''}
+                    <div class="small text-secondary mb-1"><strong>เลขผู้เสียภาษี:</strong> ${escapeHtml(c.taxId || '-')}</div>
+                    <div class="small text-secondary mb-1"><strong>พื้นที่:</strong> ${c.district ? escapeHtml(c.district) + ', ' : ''}${escapeHtml(c.cleanProvince)}</div>
+                    <div class="small text-secondary mb-2"><strong>ที่อยู่:</strong> ${escapeHtml(c.address || '-')}</div>
+                    ${c.hasDifferentDeliveryAddress ? `<div class="small text-danger fw-semibold mb-2"><i class="bi bi-truck me-1"></i>ที่อยู่จัดส่ง: ${escapeHtml(c.deliveryAddress)}</div>` : ''}
+                    <div class="d-flex justify-content-between align-items-center pt-2 border-top">
+                        ${c.phone ? `<a href="tel:${escapeHtml(c.phone)}" class="btn btn-sm btn-outline-success"><i class="bi bi-telephone me-1"></i>${escapeHtml(c.phone)}</a>` : `<span class="small text-muted">ไม่มีเบอร์โทร</span>`}
+                        <button type="button" class="btn btn-sm btn-primary btn-view-detail"
+                            data-code="${escapeHtml(c.customerCode)}"
+                            data-name="${escapeHtml(c.name)}"
+                            data-branch="${escapeHtml(c.branch)}"
+                            data-taxid="${escapeHtml(c.taxId)}"
+                            data-address="${escapeHtml(c.address)}"
+                            data-delivery="${escapeHtml(c.deliveryAddress)}"
+                            data-district="${escapeHtml(c.district)}"
+                            data-province="${escapeHtml(c.cleanProvince)}"
+                            data-phone="${escapeHtml(c.phone)}"
+                            data-rep="${escapeHtml(c.salesRep)}"
+                            data-lastbill="${escapeHtml(lastBillStr)}"
+                            data-outstanding="${Number(c.outstandingAmount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}"
+                            data-billcount="${c.outstandingBillCount}">รายละเอียด</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        // Render pagination
+        const pagList = document.getElementById('paginationList');
+        if (data.totalPages <= 1) {
+            pagList.innerHTML = '';
+        } else {
+            let html = `<li class="page-item ${data.page <= 1 ? 'disabled' : ''}"><a class="page-link" href="#" data-page="${data.page - 1}">ก่อนหน้า</a></li>`;
+            const startP = Math.max(1, data.page - 2);
+            const endP = Math.min(data.totalPages, data.page + 2);
+            for (let p = startP; p <= endP; p++) {
+                html += `<li class="page-item ${p === data.page ? 'active' : ''}"><a class="page-link" href="#" data-page="${p}">${p}</a></li>`;
+            }
+            html += `<li class="page-item ${data.page >= data.totalPages ? 'disabled' : ''}"><a class="page-link" href="#" data-page="${data.page + 1}">ถัดไป</a></li>`;
+            pagList.innerHTML = html;
+        }
+    }
+
+    async function fetchCustomers(pageNum = 1) {
+        currentPage = pageNum;
+        if (activeController) activeController.abort();
+        activeController = new AbortController();
+
+        loadingBar.classList.remove('d-none');
+        const params = buildQueryParams(pageNum);
+
+        try {
+            const resp = await fetch(`/Customer/SearchApi?${params.toString()}`, {
+                signal: activeController.signal
+            });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            renderResults(data);
+        } catch (err) {
+            if (err.name !== 'AbortError') console.error(err);
+        } finally {
+            loadingBar.classList.add('d-none');
+        }
+    }
+
+    function scheduleSearch() {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => fetchCustomers(1), 180);
+    }
+
+    [searchInput, codeInput, nameInput].forEach(el => {
+        el.addEventListener('input', scheduleSearch);
+    });
+
+    document.querySelectorAll('.prov-checkbox, .rep-checkbox').forEach(cb => {
+        cb.addEventListener('change', () => {
+            updateDropdownLabels();
+            fetchCustomers(1);
+        });
+    });
+
+    // Quick search inside dropdowns
+    document.getElementById('provQuickSearch').addEventListener('input', function () {
+        const q = this.value.trim().toLowerCase();
+        document.querySelectorAll('#provinceCheckboxList .multi-dd-item').forEach(item => {
+            item.classList.toggle('d-none', !item.textContent.toLowerCase().includes(q));
+        });
+    });
+
+    document.getElementById('repQuickSearch').addEventListener('input', function () {
+        const q = this.value.trim().toLowerCase();
+        document.querySelectorAll('#repCheckboxList .multi-dd-item').forEach(item => {
+            item.classList.toggle('d-none', !item.textContent.toLowerCase().includes(q));
+        });
+    });
+
+    document.getElementById('resetFilterBtn').addEventListener('click', () => {
+        searchInput.value = '';
+        codeInput.value = '';
+        nameInput.value = '';
+        document.querySelectorAll('.prov-checkbox, .rep-checkbox').forEach(cb => cb.checked = false);
+        updateDropdownLabels();
+        fetchCustomers(1);
+    });
+
+    document.getElementById('paginationList').addEventListener('click', (e) => {
+        const link = e.target.closest('a[data-page]');
+        if (!link) return;
+        e.preventDefault();
+        const p = parseInt(link.getAttribute('data-page'), 10);
+        if (p > 0) fetchCustomers(p);
+    });
+
+    // Detail Modal
+    document.addEventListener('click', (e) => {
+        const btn = e.target.closest('.btn-view-detail');
+        if (!btn) return;
+
+        const d = btn.dataset;
+        document.getElementById('mdCode').textContent = d.code || '-';
+        document.getElementById('mdName').textContent = d.name || '-';
+        document.getElementById('mdTaxId').textContent = d.taxid || '-';
+        document.getElementById('mdBranch').textContent = d.branch || '-';
+        document.getElementById('mdRep').textContent = d.rep || '-';
+        document.getElementById('mdLocation').textContent = (d.district ? d.district + ', ' : '') + (d.province || '-');
+        document.getElementById('mdPhone').textContent = d.phone || '-';
+        document.getElementById('mdAddress').textContent = d.address || '-';
+        document.getElementById('mdLastBill').textContent = d.lastbill || '-';
+
+        const billCnt = parseInt(d.billcount || '0', 10);
+        document.getElementById('mdOutstanding').textContent = billCnt > 0
+            ? `${d.outstanding} บาท (${billCnt} บิล)`
+            : 'ไม่มียอดค้างชำระ';
+
+        const delivWrap = document.getElementById('mdDeliveryWrap');
+        if (d.delivery && d.delivery.trim() !== '' && d.delivery.trim() !== (d.address || '').trim()) {
+            document.getElementById('mdDelivery').textContent = d.delivery;
+            delivWrap.classList.remove('d-none');
+        } else {
+            delivWrap.classList.add('d-none');
+        }
+
+        document.getElementById('mdDebtorLink').href = `/Debtor?search=${encodeURIComponent(d.code || '')}`;
+        document.getElementById('mdBillLink').href = `/SalesBill?search=${encodeURIComponent(d.code || '')}`;
+
+        new bootstrap.Modal(document.getElementById('customerDetailModal')).show();
+    });
+})();
+</script>
+}

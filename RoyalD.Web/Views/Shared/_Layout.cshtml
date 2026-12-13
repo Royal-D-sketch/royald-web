@@ -22,6 +22,7 @@
                                            .ToList();
 
     bool hasDash = isAdmin || allowedPagesList.Contains("dashboard");
+    bool hasCustomer = isAdmin || allowedPagesList.Contains("customer") || allowedPagesList.Contains("customers") || isSalesRep;
     bool hasBill = isAdmin || allowedPagesList.Contains("salesbill");
     bool hasCustProd = isAdmin || allowedPagesList.Contains("customerproduct") || (isSalesRep && allowedPagesList.Contains("salesbill"));
     bool hasGroupSales = isAdmin || allowedPagesList.Contains("productgroupsales");
@@ -343,6 +344,15 @@
                     <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "Dashboard" && ViewContext.RouteData.Values["action"]?.ToString() == "Comparison" ? "active" : "")"
                        href="/Dashboard/Comparison">
                         <i class="bi bi-layout-three-columns"></i> 2. กระดานเปรียบเทียบ 3 ส่วน
+                    </a>
+                }
+
+                @if (hasCustomer)
+                {
+                    <div class="nav-section">ลูกค้า</div>
+                    <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "Customer" ? "active" : "")"
+                       href="/Customer">
+                        <i class="bi bi-person-lines-fill"></i> ข้อมูลลูกค้า
                     </a>
                 }
 

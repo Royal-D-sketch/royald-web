@@ -198,6 +198,8 @@ builder.Services.AddScoped<ExcelImportService>();
 
 builder.Services.AddScoped<DebtorService>();
 
+builder.Services.AddScoped<CustomerService>();
+
 builder.Services.AddScoped<ReportService>();
 
 builder.Services.AddScoped<DashboardService>();
@@ -628,6 +630,8 @@ using (var scope = app.Services.CreateScope())
 
         AddColumnIfMissing("SalesBills", "PoNumber", "TEXT NOT NULL DEFAULT ''");
 
+        AddColumnIfMissing("Customers", "SalesRep", "TEXT NOT NULL DEFAULT ''");
+
         AddColumnIfMissing("OutstandingDebts", "ReceiptNo", "TEXT NOT NULL DEFAULT ''");
 
         AddColumnIfMissing("OutstandingDebts", "ReceiptDate", "TEXT NULL");
@@ -937,6 +941,14 @@ using (var scope = app.Services.CreateScope())
                 @"CREATE INDEX IF NOT EXISTS ""IX_OutstandingDebts_BillNo"" ON ""OutstandingDebts"" (""BillNo"")",
 
                 @"CREATE INDEX IF NOT EXISTS ""IX_OutstandingDebts_CustomerCode"" ON ""OutstandingDebts"" (""CustomerCode"")",
+
+                @"ALTER TABLE ""Customers"" ADD COLUMN IF NOT EXISTS ""SalesRep"" varchar(200) DEFAULT ''",
+
+                @"CREATE INDEX IF NOT EXISTS ""IX_Customers_Name"" ON ""Customers"" (""Name"")",
+
+                @"CREATE INDEX IF NOT EXISTS ""IX_Customers_Province"" ON ""Customers"" (""Province"")",
+
+                @"CREATE INDEX IF NOT EXISTS ""IX_Customers_SalesRep"" ON ""Customers"" (""SalesRep"")",
 
                 @"CREATE INDEX IF NOT EXISTS ""IX_OutstandingDebts_DueDate"" ON ""OutstandingDebts"" (""DueDate"")",
 
