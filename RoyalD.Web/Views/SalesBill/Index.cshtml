@@ -343,9 +343,9 @@
                         && debtStatus != DebtStatus.PaidTransfer 
                         && debtStatus != DebtStatus.PaidCheck 
                         && !isCancelled;
-                    bool isPaid = DebtStatusPermissionHelper.IsBillPaid(b, debt);
                     bool isZeroAmountBill = b.TotalAmount <= 0 && (debt == null || debt.RemainingAmount <= 0);
-                    bool isPendingAudit = !isZeroAmountBill && !isCancelled && !isPaid && debt == null && b.BillDate >= new DateTime(2026, 1, 1);
+                    bool isPaid = !isZeroAmountBill && DebtStatusPermissionHelper.IsBillPaid(b, debt);
+                    bool isPendingAudit = false;
                     bool isNoDebtRecord = !isZeroAmountBill && debt == null && !isPaid && !isPendingAudit;
                     bool isOverdue = !isZeroAmountBill && !isPaid && !isInstallment && !isCancelled && !isPendingAudit && overdueDays > 0;
                     bool isOverdue120 = !isZeroAmountBill && !isPaid && !isInstallment && !isCancelled && !isPendingAudit && overdueDays > 120;

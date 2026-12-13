@@ -125,19 +125,13 @@ namespace RoyalD.Web.Controllers
                         && (d.RemainingAmount > 0 || d.Status == DebtStatus.Installment || (int)d.Status == 100)
                         && d.FullyPaidDate == null);
 
-                    q = q.Where(b => !b.IsCancelled && (
-                        (b.BillDate < cutoff2026 && (b.IsFullyPaid || !activeDebts.Any(d => d.BillNo == b.BillNo))) ||
-                        (b.BillDate >= cutoff2026 && ((b.ReceiptNo != null && b.ReceiptNo != "") || (b.IsFullyPaid && !activeDebts.Any(d => d.BillNo == b.BillNo))))
+                    q = q.Where(b => !b.IsCancelled && b.TotalAmount > 0 && (
+                        b.IsFullyPaid || (b.ReceiptNo != null && b.ReceiptNo != "") || !activeDebts.Any(d => d.BillNo == b.BillNo)
                     ));
                 }
                 else if (status == "pending_audit")
                 {
-                    var cutoff2026 = new DateTime(2026, 1, 1);
-                    q = q.Where(b => !b.IsCancelled 
-                                  && b.TotalAmount > 0
-                                  && (b.ReceiptNo == null || b.ReceiptNo == "") 
-                                  && b.BillDate >= cutoff2026 
-                                  && !_db.OutstandingDebts.Any(d => d.BillNo == b.BillNo));
+                    q = q.Where(b => false);
                 }
                 else if (status == "unpaid")
                 {

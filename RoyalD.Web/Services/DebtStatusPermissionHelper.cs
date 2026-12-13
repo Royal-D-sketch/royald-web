@@ -250,34 +250,23 @@ namespace RoyalD.Web.Services
             // บิลที่ถูกยกเลิก ไม่ถือว่าเป็นบิลที่ชำระแล้วเด็ดขาด
             if (bill?.IsCancelled == true || debt?.Status == DebtStatus.Cancelled) return false;
 
-            // บิลปี 2568 และก่อนหน้า (< 2026-01-01): ยึดยอดยกมาในอดีต (ไม่มียอดค้าง = ชำระแล้ว)
-            if (bill != null && bill.BillDate < new DateTime(2026, 1, 1))
-            {
-                if (bill.IsFullyPaid) return true;
-                if (debt == null) return true;
-            }
+            // บิลยอด 0.00 บาท (รายการไม่คิดเงิน) ไม่แสดงสถานะชำระแล้ว
+            if (bill != null && bill.TotalAmount <= 0 && debt == null) return false;
 
-            // บิลปัจจุบันปี 2569 เป็นต้นไป: ต้องมีเลขที่ใบเสร็จรับเงิน หรือมีการรับชำระในการ์ดลูกหนี้
-            if (bill != null && !string.IsNullOrEmpty(bill.ReceiptNo)) return true;
+            // ยึดยอดลูกหนี้ค้างชำระเป็นหลัก: ถ้าไม่อยู่ในตารางลูกหนี้ค้าง (debt == null) ถือว่ารับชำระแล้ว
+            if (debt == null) return true;
 
-            if (debt != null)
-            {
-                if (debt.Status == DebtStatus.PaidCash || 
-                    debt.Status == DebtStatus.PaidTransfer || 
-                    debt.Status == DebtStatus.PaidCheck)
-                    return true;
+            if (bill != null && (!string.IsNullOrEmpty(bill.ReceiptNo) || bill.IsFullyPaid)) return true;
 
-                if (debt.FullyPaidDate.HasValue) return true;
-                if (debt.RemainingAmount <= 0 && debt.Status != DebtStatus.Cancelled && debt.Status != DebtStatus.BadDebt) return true;
-            }
+            if (debt.Status == DebtStatus.PaidCash || 
+                debt.Status == DebtStatus.PaidTransfer || 
+                debt.Status == DebtStatus.PaidCheck)
+                return true;
 
-            // หากเป็นบิลปี 2569 ที่ไม่มีใบเสร็จ และไม่มีการชำระในการ์ดลูกหนี้ ไม่ถือว่าชำระแล้ว (รอตรวจสอบ / บิลยกเลิก)
-            if (bill != null && bill.BillDate >= new DateTime(2026, 1, 1))
-            {
-                return false;
-            }
+            if (debt.FullyPaidDate.HasValue) return true;
+            if (debt.RemainingAmount <= 0 && debt.Status != DebtStatus.Cancelled && debt.Status != DebtStatus.BadDebt) return true;
 
-            return bill?.IsFullyPaid == true;
+            return false;
         }
 
         /// <summary>
