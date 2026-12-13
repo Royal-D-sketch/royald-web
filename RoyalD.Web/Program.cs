@@ -916,6 +916,8 @@ using (var scope = app.Services.CreateScope())
 
                 @"CREATE INDEX IF NOT EXISTS ""IX_SalesBills_IsCancelled"" ON ""SalesBills"" (""IsCancelled"")",
 
+                @"CREATE INDEX IF NOT EXISTS ""IX_SalesBills_CustomerCode_BillDate"" ON ""SalesBills"" (""CustomerCode"", ""BillDate"" DESC)",
+
                 @"ALTER TABLE ""OutstandingDebts"" ADD COLUMN IF NOT EXISTS ""ReceiptNo"" varchar(50) DEFAULT ''",
 
                 @"ALTER TABLE ""OutstandingDebts"" ADD COLUMN IF NOT EXISTS ""ReceiptDate"" timestamp with time zone NULL",

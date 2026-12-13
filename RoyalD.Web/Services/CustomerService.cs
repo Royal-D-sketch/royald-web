@@ -283,8 +283,8 @@ namespace RoyalD.Web.Services
                     using (var cmd = conn.CreateCommand())
                     {
                         cmd.CommandText = @"
-                            SELECT DISTINCT ON (TRIM(""CustomerCode""))
-                                TRIM(""CustomerCode""),
+                            SELECT DISTINCT ON (""CustomerCode"")
+                                ""CustomerCode"",
                                 ""BillDate"",
                                 COALESCE(""SalesRep"", ''),
                                 COALESCE(""Province"", ''),
@@ -292,11 +292,11 @@ namespace RoyalD.Web.Services
                                 COALESCE(""Phone"", '')
                             FROM ""SalesBills""
                             WHERE NOT ""IsCancelled"" AND ""CustomerCode"" IS NOT NULL AND ""CustomerCode"" != ''
-                            ORDER BY TRIM(""CustomerCode""), ""BillDate"" DESC";
+                            ORDER BY ""CustomerCode"", ""BillDate"" DESC";
                         using var reader = await cmd.ExecuteReaderAsync();
                         while (await reader.ReadAsync())
                         {
-                            var code = reader.IsDBNull(0) ? "" : reader.GetString(0);
+                            var code = (reader.IsDBNull(0) ? "" : reader.GetString(0)).Trim();
                             if (string.IsNullOrEmpty(code)) continue;
                             latestBillByCust[code] = new BillSummaryRow
                             {
@@ -314,7 +314,7 @@ namespace RoyalD.Web.Services
                     {
                         cmd.CommandText = @"
                             SELECT
-                                TRIM(""CustomerCode""),
+                                ""CustomerCode"",
                                 COALESCE(SUM(""RemainingAmount""), 0),
                                 COUNT(*)::int
                             FROM ""OutstandingDebts""
@@ -322,11 +322,11 @@ namespace RoyalD.Web.Services
                               AND ""RemainingAmount"" > 0
                               AND ""Status"" NOT IN (1, 2, 3)
                               AND ""CustomerCode"" IS NOT NULL AND ""CustomerCode"" != ''
-                            GROUP BY TRIM(""CustomerCode"")";
+                            GROUP BY ""CustomerCode""";
                         using var reader = await cmd.ExecuteReaderAsync();
                         while (await reader.ReadAsync())
                         {
-                            var code = reader.IsDBNull(0) ? "" : reader.GetString(0);
+                            var code = (reader.IsDBNull(0) ? "" : reader.GetString(0)).Trim();
                             if (string.IsNullOrEmpty(code)) continue;
                             debtSummaryByCust[code] = new DebtSummaryRow
                             {

@@ -83,6 +83,20 @@ namespace RoyalD.Web.Services
 
             var cacheDuration = TimeSpan.FromMinutes(90);
 
+            // 0. Customer Master Cache (Fastest, prewarm first!)
+            try
+            {
+                var custSvc = scope.ServiceProvider.GetService<CustomerService>();
+                if (custSvc != null)
+                {
+                    await custSvc.GetAllEnrichedCustomersAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Prewarm CustomerMaster: {Msg}", ex.Message);
+            }
+
             // 1. Dashboard Page Data
             try
             {
@@ -172,20 +186,6 @@ namespace RoyalD.Web.Services
             catch (Exception ex)
             {
                 _logger.LogWarning("Prewarm Reps: {Msg}", ex.Message);
-            }
-
-            // 7. Customer Master Cache
-            try
-            {
-                var custSvc = scope.ServiceProvider.GetService<CustomerService>();
-                if (custSvc != null)
-                {
-                    await custSvc.GetAllEnrichedCustomersAsync();
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning("Prewarm CustomerMaster: {Msg}", ex.Message);
             }
         }
     }
