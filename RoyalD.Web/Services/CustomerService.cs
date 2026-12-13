@@ -42,7 +42,7 @@ namespace RoyalD.Web.Services
         private readonly AppDbContext _db;
         private readonly IMemoryCache _cache;
         private static readonly SemaphoreSlim _cacheLock = new(1, 1);
-        public const string CacheKey = "all_customers_enriched_v7";
+        public const string CacheKey = "all_customers_enriched_v8";
 
         private static string NormalizeCanonicalProvince(string? raw)
         {
@@ -110,23 +110,52 @@ namespace RoyalD.Web.Services
 
         // Pre-computed O(1) lookup tables (built once at startup)
         private static readonly Dictionary<string, string> _districtToProvinceMap;
+        private static readonly HashSet<string> _validDistrictSet;
+        private static readonly HashSet<string> _validProvinceSet;
         private static readonly Regex _ampRegex = new(@"(?:อ\.|อำเภอ|เขต)\s*([ก-๙\-]+)", RegexOptions.Compiled);
         private static readonly Regex _provRegex = new(@"(?:จ\.|จังหวัด)\s*([ก-๙]+)", RegexOptions.Compiled);
         private static readonly Regex _timeOnlyRegex = new(@"^\d{1,2}:\d{2}(:\d{2})?$", RegexOptions.Compiled);
 
         static CustomerService()
         {
+            _validProvinceSet = new HashSet<string>(RegionHelper.AllThailandProvinces, StringComparer.OrdinalIgnoreCase);
             _districtToProvinceMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            _validDistrictSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var kv in ThailandDistrictData.All)
             {
                 foreach (var d in kv.Value)
                 {
+                    _validDistrictSet.Add(d);
                     if (!d.StartsWith("เมือง") && !_districtToProvinceMap.ContainsKey(d))
                     {
                         _districtToProvinceMap[d] = kv.Key;
                     }
                 }
             }
+        }
+
+        private static string NormalizeCanonicalDistrict(string? raw, string cleanProvince)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "";
+            var sb = new System.Text.StringBuilder(raw.Length);
+            foreach (char ch in raw.Normalize(System.Text.NormalizationForm.FormC))
+            {
+                var cat = char.GetUnicodeCategory(ch);
+                if (!char.IsControl(ch) && cat != System.Globalization.UnicodeCategory.Format && ch != '\uFFFD' && ch != '\u00A0')
+                    sb.Append(ch);
+            }
+            var s = sb.ToString().Trim();
+            if (s.StartsWith("อำเภอ", StringComparison.OrdinalIgnoreCase)) s = s.Substring(5).Trim();
+            else if (s.StartsWith("อ.", StringComparison.OrdinalIgnoreCase)) s = s.Substring(2).Trim();
+            else if (s.StartsWith("เขต", StringComparison.OrdinalIgnoreCase)) s = s.Substring(3).Trim();
+
+            if (s == "เมือง" && !string.IsNullOrWhiteSpace(cleanProvince))
+            {
+                var mueang = "เมือง" + cleanProvince;
+                if (_validDistrictSet.Contains(mueang)) return mueang;
+            }
+
+            return _validDistrictSet.Contains(s) ? s : "";
         }
 
         public CustomerService(AppDbContext db, IMemoryCache cache)
@@ -417,6 +446,7 @@ namespace RoyalD.Web.Services
                     }
 
                     string cleanProv = NormalizeCanonicalProvince(prov);
+                    dist = NormalizeCanonicalDistrict(dist, cleanProv);
 
                     string phone = !string.IsNullOrWhiteSpace(c.Phone)
                         ? c.Phone.Trim()
@@ -526,22 +556,21 @@ namespace RoyalD.Web.Services
 
             var availableProvinces = authorizedList
                 .Select(c => c.CleanProvince)
-                .Where(p => !string.IsNullOrWhiteSpace(p) && p.Length <= 30 && !p.Any(char.IsDigit) && !p.Contains('/') && !p.Contains(','))
+                .Where(p => !string.IsNullOrWhiteSpace(p) && _validProvinceSet.Contains(p))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(p => p)
                 .ToList();
 
             var availableDistricts = authorizedList
                 .Select(c => c.District)
-                .Where(d => !string.IsNullOrWhiteSpace(d) && d.Length <= 30 && !d.Any(char.IsDigit) &&
-                            !d.Contains('/') && !d.Contains(',') && !d.Contains("ถ.") && !d.Contains("ซ.") && !d.Contains("ม."))
+                .Where(d => !string.IsNullOrWhiteSpace(d) && _validDistrictSet.Contains(d))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(d => d)
                 .ToList();
 
             var availableReps = authorizedList
                 .Select(c => c.SalesRep)
-                .Where(r => !string.IsNullOrWhiteSpace(r))
+                .Where(r => !string.IsNullOrWhiteSpace(r) && r.Trim().Length >= 2 && !r.Contains("<<"))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(r => r)
                 .ToList();
