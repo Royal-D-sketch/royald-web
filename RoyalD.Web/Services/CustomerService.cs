@@ -42,16 +42,17 @@ namespace RoyalD.Web.Services
         private readonly AppDbContext _db;
         private readonly IMemoryCache _cache;
         private static readonly SemaphoreSlim _cacheLock = new(1, 1);
-        public const string CacheKey = "all_customers_enriched_v6";
+        public const string CacheKey = "all_customers_enriched_v7";
 
         private static string NormalizeCanonicalProvince(string? raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return "";
-            // ตัดอักขระควบคุม / replacement char (เช่น ▯ \uFFFD) และช่องว่างหัว-ท้าย
+            // ตัดอักขระควบคุม / Format (zero-width space \u200B, \uFEFF) / replacement char (\uFFFD)
             var sb = new System.Text.StringBuilder(raw.Length);
-            foreach (char ch in raw)
+            foreach (char ch in raw.Normalize(System.Text.NormalizationForm.FormC))
             {
-                if (!char.IsControl(ch) && ch != '\uFFFD' && ch != '\u00A0')
+                var cat = char.GetUnicodeCategory(ch);
+                if (!char.IsControl(ch) && cat != System.Globalization.UnicodeCategory.Format && ch != '\uFFFD' && ch != '\u00A0')
                     sb.Append(ch);
             }
             var s = sb.ToString().Trim();
@@ -547,11 +548,14 @@ namespace RoyalD.Web.Services
 
             var availableRegions = (!isRestricted || string.IsNullOrWhiteSpace(userAllowedRegion))
                 ? RegionHelper.GetRegions()
-                    .Where(r => !r.Equals("กรุงเทพ, นนทบุรี, สมุทรปราการ", StringComparison.OrdinalIgnoreCase))
+                    .Where(r => !r.Equals("กรุงเทพ, นนทบุรี, สมุทรปราการ", StringComparison.OrdinalIgnoreCase) &&
+                                !r.Equals("ต่างจังหวัด", StringComparison.OrdinalIgnoreCase))
                     .ToList()
                 : userAllowedRegion.Split(',', StringSplitOptions.RemoveEmptyEntries)
                     .Select(r => r.Trim())
-                    .Where(r => !string.IsNullOrEmpty(r) && !r.Equals("กรุงเทพ, นนทบุรี, สมุทรปราการ", StringComparison.OrdinalIgnoreCase))
+                    .Where(r => !string.IsNullOrEmpty(r) &&
+                                !r.Equals("กรุงเทพ, นนทบุรี, สมุทรปราการ", StringComparison.OrdinalIgnoreCase) &&
+                                !r.Equals("ต่างจังหวัด", StringComparison.OrdinalIgnoreCase))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
