@@ -42,7 +42,70 @@ namespace RoyalD.Web.Services
         private readonly AppDbContext _db;
         private readonly IMemoryCache _cache;
         private static readonly SemaphoreSlim _cacheLock = new(1, 1);
-        public const string CacheKey = "all_customers_enriched_v5";
+        public const string CacheKey = "all_customers_enriched_v6";
+
+        private static string NormalizeCanonicalProvince(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "";
+            // ตัดอักขระควบคุม / replacement char (เช่น ▯ \uFFFD) และช่องว่างหัว-ท้าย
+            var sb = new System.Text.StringBuilder(raw.Length);
+            foreach (char ch in raw)
+            {
+                if (!char.IsControl(ch) && ch != '\uFFFD' && ch != '\u00A0')
+                    sb.Append(ch);
+            }
+            var s = sb.ToString().Trim();
+            s = RegionHelper.CleanProvinceName(s).Trim();
+            if (string.IsNullOrEmpty(s)) return "";
+
+            if (s.Equals("กรุงเทพฯ", StringComparison.OrdinalIgnoreCase) ||
+                s.Equals("กรุงเทพ", StringComparison.OrdinalIgnoreCase) ||
+                s.Equals("กทม", StringComparison.OrdinalIgnoreCase) ||
+                s.Equals("กทม.", StringComparison.OrdinalIgnoreCase) ||
+                s.Equals("bangkok", StringComparison.OrdinalIgnoreCase) ||
+                s.StartsWith("กรุงเทพมหานคร", StringComparison.OrdinalIgnoreCase))
+            {
+                return "กรุงเทพมหานคร";
+            }
+            if (s.Equals("อยุธยา", StringComparison.OrdinalIgnoreCase))
+                return "พระนครศรีอยุธยา";
+            if (s.Equals("บุรีย์รัมย์", StringComparison.OrdinalIgnoreCase))
+                return "บุรีรัมย์";
+
+            return s;
+        }
+
+        private static bool IsModernTradeCustomer(CustomerListItem c)
+        {
+            if (c.CustomerCode == "103166") return false;
+            var name = c.Name ?? "";
+            if (name.Contains("สาลี่สุพรรณ") || name.Contains("คุณเอกชัย") || name.Contains("ยากาแร็ต") ||
+                name.Contains("คลองสี่วา") || name.Contains("เอกชัยกอล์ฟ") || name.Contains("เพียวเคมม์") ||
+                name.Contains("ปรีชา  วิลล่า") || name.Contains("มหาชัยวิลล่า") || name.Contains("ท็อป ไฮเทค") ||
+                name.Contains("ท็อป พาร์ทเนอร์") || name.Contains("วินนิ่ง"))
+                return false;
+
+            var rep = c.SalesRep ?? "";
+            if (rep.Contains("วันวิสา") || rep.Contains("ตันหยง") || rep.Contains("ณัฐกุล") ||
+                rep.Contains("อิทธิพัท") || rep.Contains("ธนดล"))
+                return true;
+
+            if (DashboardService.ModernTradeCodes.Contains(c.CustomerCode))
+                return true;
+
+            string[] mtKeywords = {
+                "แมสมาร์เกตติ้ง", "แมสมาร์เก็ตติ้ง", "แมสมาร์ติ้ง", "mass marketing",
+                "ซีพี แอ็กซ์ตร้า", "ซีพี แอ๊กซ์ตร้า", "สยามแม็คโคร", "สยาม แม็คโคร", "แม็คโคร",
+                "ซีพี ออลล์", "ซีพีออลล์", "เซ็นทรัล ฟู้ด", "บิ๊กซี", "big c",
+                "สุวรรณชาด", "ปตท. บริหารธุรกิจค้าปลีก", "ปิโตรเลียมไทยคอร์ปอเรชั่น",
+                "พี แอนด์ เอฟ อินทิเกรท", "อิออน (ไทยแลนด์)", "ซี.เจ.เอ็กซ์เพรส", "ซี.เจ. เอ็กซ์เพรส",
+                "ฟู้ดแลนด์", "ฮาร์เบอร์ แลนด์", "ฮาร์เบอร์แลนด์", "บู๊ทส์ รีเทล",
+                "เดอะมอลล์ กรุ๊ป", "วิลล่า มาร์เก็ท", "สห ลอว์สัน", "เซ็นทรัล วัตสัน",
+                "ซูรูฮะ (ประเทศไทย)", "ฟาร์มาฮอฟ", "ฟาร์มมาฮอฟ", "pharmahof",
+                "ไทยฟู้ดส์", "ไทย ฟู้ดส์", "ฟาสซิโน", "ใบเมี่ยง"
+            };
+            return mtKeywords.Any(k => name.Contains(k, StringComparison.OrdinalIgnoreCase));
+        }
 
         // Pre-computed O(1) lookup tables (built once at startup)
         private static readonly Dictionary<string, string> _districtToProvinceMap;
@@ -352,8 +415,7 @@ namespace RoyalD.Web.Services
                         if (string.IsNullOrWhiteSpace(dist)) dist = extDist;
                     }
 
-                    string cleanProv = RegionHelper.CleanProvinceName(prov);
-                    if (string.IsNullOrWhiteSpace(cleanProv)) cleanProv = prov;
+                    string cleanProv = NormalizeCanonicalProvince(prov);
 
                     string phone = !string.IsNullOrWhiteSpace(c.Phone)
                         ? c.Phone.Trim()
@@ -485,9 +547,11 @@ namespace RoyalD.Web.Services
 
             var availableRegions = (!isRestricted || string.IsNullOrWhiteSpace(userAllowedRegion))
                 ? RegionHelper.GetRegions()
+                    .Where(r => !r.Equals("กรุงเทพ, นนทบุรี, สมุทรปราการ", StringComparison.OrdinalIgnoreCase))
+                    .ToList()
                 : userAllowedRegion.Split(',', StringSplitOptions.RemoveEmptyEntries)
                     .Select(r => r.Trim())
-                    .Where(r => !string.IsNullOrEmpty(r))
+                    .Where(r => !string.IsNullOrEmpty(r) && !r.Equals("กรุงเทพ, นนทบุรี, สมุทรปราการ", StringComparison.OrdinalIgnoreCase))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
@@ -495,12 +559,23 @@ namespace RoyalD.Web.Services
 
             if (!string.IsNullOrWhiteSpace(region))
             {
-                var regionProvs = RegionHelper.GetMatchingProvinces(region).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                if (regionProvs.Count > 0)
+                if (region.Equals("ออนไลน์", StringComparison.OrdinalIgnoreCase))
                 {
-                    filtered = filtered.Where(c =>
-                        regionProvs.Contains(c.Province) ||
-                        regionProvs.Contains(c.CleanProvince));
+                    filtered = filtered.Where(c => RegionHelper.IsOnlineSalesRep(c.SalesRep));
+                }
+                else if (region.Equals("โมเดิร์นเทรด", StringComparison.OrdinalIgnoreCase))
+                {
+                    filtered = filtered.Where(IsModernTradeCustomer);
+                }
+                else
+                {
+                    var regionProvs = RegionHelper.GetMatchingProvinces(region).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    if (regionProvs.Count > 0)
+                    {
+                        filtered = filtered.Where(c =>
+                            regionProvs.Contains(c.Province) ||
+                            regionProvs.Contains(c.CleanProvince));
+                    }
                 }
             }
 
