@@ -61,7 +61,7 @@
             @if (isCancelled) { <span class="badge bg-dark ms-2 px-3 py-1 fs-6 shadow-sm"><i class="bi bi-x-circle-fill me-1"></i> ยกเลิกบิล</span> }
             else if (debt != null) { <span class="badge bg-primary ms-2 px-3 py-1 fs-6 shadow-sm"><i class="bi bi-info-circle-fill me-1"></i> สถานะ: @(debt.Status.ToThaiString())</span> }
             else if (isFullyPaid) { <span class="badge bg-success ms-2 px-3 py-1 fs-6 shadow-sm border border-success"><i class="bi bi-check-circle-fill me-1"></i> รับชำระครบแล้ว</span> }
-            else if (Model.TotalAmount <= 0) { <span class="badge bg-light text-secondary ms-2 px-3 py-1 fs-6 shadow-sm border"><i class="bi bi-dash-circle me-1"></i> รายการไม่คิดเงิน (0.00)</span> }
+            else if (Model.TotalAmount <= 0) { }
             else { <span class="badge bg-warning text-dark ms-2 px-3 py-1 fs-6 shadow-sm border border-warning"><i class="bi bi-exclamation-triangle-fill text-danger me-1"></i> ไม่อยู่ในลูกหนี้คงเหลือ (รอตรวจสอบ/ยกเลิกในCD)</span> }
         </div>
         <div class="d-flex gap-2">
