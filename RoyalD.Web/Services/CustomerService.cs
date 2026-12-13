@@ -40,7 +40,7 @@ namespace RoyalD.Web.Services
     {
         private readonly AppDbContext _db;
         private readonly IMemoryCache _cache;
-        private const string CacheKey = "all_customers_enriched_v4";
+        public const string CacheKey = "all_customers_enriched_v4";
 
         public CustomerService(AppDbContext db, IMemoryCache cache)
         {
@@ -77,7 +77,7 @@ namespace RoyalD.Web.Services
             return true;
         }
 
-        private static (string Province, string District) ExtractProvinceAndDistrictFromText(string? address, string? deliveryAddress, string? name)
+        public static (string Province, string District) ExtractProvinceAndDistrictFromText(string? address, string? deliveryAddress, string? name)
         {
             string combined = $"{address} {deliveryAddress} {name}".Trim();
             if (string.IsNullOrWhiteSpace(combined)) return ("", "");

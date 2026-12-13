@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using ExcelDataReader;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using RoyalD.Web.Models;
 
@@ -18,11 +19,13 @@ namespace RoyalD.Web.Services
     {
         private readonly AppDbContext _db;
         private readonly ILogger<ExcelImportService> _logger;
+        private readonly IMemoryCache? _cache;
 
-        public ExcelImportService(AppDbContext db, ILogger<ExcelImportService> logger)
+        public ExcelImportService(AppDbContext db, ILogger<ExcelImportService> logger, IMemoryCache? cache = null)
         {
             _db = db;
             _logger = logger;
+            _cache = cache;
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         }
 
@@ -554,6 +557,11 @@ namespace RoyalD.Web.Services
                         continue;
                     }
 
+                    var (extProv, extDist) = CustomerService.ExtractProvinceAndDistrictFromText(
+                        col2.Length > 1000 ? col2.Substring(0, 1000) : col2,
+                        col5.Length > 1000 ? col5.Substring(0, 1000) : col5,
+                        col1);
+
                     currentCust = new Customer
                     {
                         CustomerCode = col0.Length > 200 ? col0.Substring(0, 200) : col0,
@@ -561,7 +569,9 @@ namespace RoyalD.Web.Services
                         Address = col2.Length > 1000 ? col2.Substring(0, 1000) : col2,
                         TaxId = col3.Length > 50 ? col3.Substring(0, 50) : col3,
                         Branch = col4.Length > 100 ? col4.Substring(0, 100) : col4,
-                        DeliveryAddress = col5.Length > 1000 ? col5.Substring(0, 1000) : col5
+                        DeliveryAddress = col5.Length > 1000 ? col5.Substring(0, 1000) : col5,
+                        Province = extProv,
+                        District = extDist
                     };
                     list.Add(currentCust);
                 }
@@ -623,15 +633,15 @@ namespace RoyalD.Web.Services
             {
                 if (existingCustomers.TryGetValue(c.CustomerCode, out var ex))
                 {
-                    if (!string.IsNullOrWhiteSpace(c.Name) && (string.IsNullOrWhiteSpace(ex.Name) || c.Name.Length >= ex.Name.Length))
-                        ex.Name = c.Name;
+                    if (!string.IsNullOrWhiteSpace(c.Name)) ex.Name = c.Name;
                     if (!string.IsNullOrWhiteSpace(c.Address)) ex.Address = c.Address;
                     if (!string.IsNullOrWhiteSpace(c.TaxId)) ex.TaxId = c.TaxId;
                     if (!string.IsNullOrWhiteSpace(c.Branch)) ex.Branch = c.Branch;
                     if (!string.IsNullOrWhiteSpace(c.DeliveryAddress)) ex.DeliveryAddress = c.DeliveryAddress;
-                    if (!string.IsNullOrWhiteSpace(c.District) && string.IsNullOrWhiteSpace(ex.District)) ex.District = c.District;
-                    if (!string.IsNullOrWhiteSpace(c.Province) && string.IsNullOrWhiteSpace(ex.Province)) ex.Province = c.Province;
-                    if (!string.IsNullOrWhiteSpace(c.Phone) && string.IsNullOrWhiteSpace(ex.Phone)) ex.Phone = c.Phone;
+                    if (!string.IsNullOrWhiteSpace(c.District)) ex.District = c.District;
+                    if (!string.IsNullOrWhiteSpace(c.Province)) ex.Province = c.Province;
+                    if (!string.IsNullOrWhiteSpace(c.Phone)) ex.Phone = c.Phone;
+                    if (!string.IsNullOrWhiteSpace(c.SalesRep)) ex.SalesRep = c.SalesRep;
                     updated++;
                 }
                 else
@@ -649,26 +659,24 @@ namespace RoyalD.Web.Services
 
             await _db.SaveChangesAsync();
 
-            // Auto-sync CustomerName to SalesBills and OutstandingDebts
+            // Auto-sync CustomerName, District, Province, Phone to SalesBills and OutstandingDebts
             if (codes.Count > 0)
             {
                 try
                 {
                     await _db.Database.ExecuteSqlRawAsync(@"
                         UPDATE ""SalesBills"" sb
-                        SET ""CustomerName"" = CASE WHEN c.""Name"" IS NOT NULL AND c.""Name"" != '' AND LENGTH(c.""Name"") > COALESCE(LENGTH(sb.""CustomerName""), 0) THEN c.""Name"" ELSE sb.""CustomerName"" END,
-                            ""District"" = CASE WHEN (sb.""District"" IS NULL OR sb.""District"" = '') AND (c.""District"" IS NOT NULL AND c.""District"" != '') THEN c.""District"" ELSE sb.""District"" END,
-                            ""Province"" = CASE WHEN (sb.""Province"" IS NULL OR sb.""Province"" = '') AND (c.""Province"" IS NOT NULL AND c.""Province"" != '') THEN c.""Province"" ELSE sb.""Province"" END,
-                            ""Phone"" = CASE WHEN (sb.""Phone"" IS NULL OR sb.""Phone"" = '') AND (c.""Phone"" IS NOT NULL AND c.""Phone"" != '') THEN c.""Phone"" ELSE sb.""Phone"" END,
-                            ""Credit"" = CASE WHEN sb.""Credit"" <= 0 AND c.""Credit"" > 0 THEN c.""Credit"" ELSE sb.""Credit"" END
+                        SET ""CustomerName"" = CASE WHEN c.""Name"" IS NOT NULL AND c.""Name"" != '' THEN c.""Name"" ELSE sb.""CustomerName"" END,
+                            ""District"" = CASE WHEN c.""District"" IS NOT NULL AND c.""District"" != '' THEN c.""District"" ELSE sb.""District"" END,
+                            ""Province"" = CASE WHEN c.""Province"" IS NOT NULL AND c.""Province"" != '' THEN c.""Province"" ELSE sb.""Province"" END,
+                            ""Phone"" = CASE WHEN c.""Phone"" IS NOT NULL AND c.""Phone"" != '' THEN c.""Phone"" ELSE sb.""Phone"" END
                         FROM ""Customers"" c
                         WHERE sb.""CustomerCode"" = c.""CustomerCode"";
 
                         UPDATE ""OutstandingDebts"" od
-                        SET ""CustomerName"" = CASE WHEN c.""Name"" IS NOT NULL AND c.""Name"" != '' AND LENGTH(c.""Name"") > COALESCE(LENGTH(od.""CustomerName""), 0) THEN c.""Name"" ELSE od.""CustomerName"" END,
-                            ""District"" = CASE WHEN (od.""District"" IS NULL OR od.""District"" = '') AND (c.""District"" IS NOT NULL AND c.""District"" != '') THEN c.""District"" ELSE od.""District"" END,
-                            ""Province"" = CASE WHEN (od.""Province"" IS NULL OR od.""Province"" = '') AND (c.""Province"" IS NOT NULL AND c.""Province"" != '') THEN c.""Province"" ELSE od.""Province"" END,
-                            ""Credit"" = CASE WHEN od.""Credit"" <= 0 AND c.""Credit"" > 0 THEN c.""Credit"" ELSE od.""Credit"" END
+                        SET ""CustomerName"" = CASE WHEN c.""Name"" IS NOT NULL AND c.""Name"" != '' THEN c.""Name"" ELSE od.""CustomerName"" END,
+                            ""District"" = CASE WHEN c.""District"" IS NOT NULL AND c.""District"" != '' THEN c.""District"" ELSE od.""District"" END,
+                            ""Province"" = CASE WHEN c.""Province"" IS NOT NULL AND c.""Province"" != '' THEN c.""Province"" ELSE od.""Province"" END
                         FROM ""Customers"" c
                         WHERE od.""CustomerCode"" = c.""CustomerCode"";");
                 }
@@ -677,6 +685,8 @@ namespace RoyalD.Web.Services
                     _logger.LogWarning("Customer sync raw sql error: {msg}", ex.Message);
                 }
             }
+
+            _cache?.Remove(CustomerService.CacheKey);
 
             return (inserted, updated, parsedCustomers.Count);
         }
