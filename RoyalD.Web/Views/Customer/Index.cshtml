@@ -8,9 +8,8 @@
     var positionClaim = ViewContext.HttpContext.User.FindFirst("Position")?.Value ?? "";
     bool isSalesRep = !isAdmin && (positionClaim == "ผู้แทนขาย" || positionClaim == "พนักงานขาย" || positionClaim.Contains("ผู้แทน") || positionClaim.Contains("พนักงานขาย"));
     var canCaptureClaim = ViewContext.HttpContext.User.FindFirst("CanScreenCapture")?.Value;
-    var canDownloadClaim = ViewContext.HttpContext.User.FindFirst("CanDownload")?.Value;
     bool isManager = positionClaim.Contains("ผู้จัดการ") || positionClaim.ToLower().Contains("manager") || roleClaim.ToLower() == "manager";
-    bool canDownload = (isAdmin || isManager || canDownloadClaim == "true") && !isSalesRep;
+    bool canDownload = !isSalesRep;
     bool canScreenCapture = (isAdmin || isManager || canCaptureClaim == "true") && !isSalesRep;
 
     var availableRegions = ViewBag.AvailableRegions as List<string> ?? new List<string>();
@@ -122,10 +121,10 @@
     <div class="d-flex align-items-center gap-2 flex-wrap">
         @if (canDownload)
         {
-            <button type="button" id="btnExportExcel" class="btn btn-success btn-sm fw-bold btn-export">
+            <button type="button" id="btnExportExcel" class="btn btn-success btn-sm fw-bold">
                 <i class="bi bi-file-earmark-excel me-1"></i>Export Excel
             </button>
-            <button type="button" id="btnExportPdf" class="btn btn-danger btn-sm fw-bold btn-export">
+            <button type="button" id="btnExportPdf" class="btn btn-danger btn-sm fw-bold">
                 <i class="bi bi-file-earmark-pdf me-1"></i>Export PDF (A4)
             </button>
         }

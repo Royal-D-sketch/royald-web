@@ -181,10 +181,7 @@ namespace RoyalD.Web.Controllers
 
             var pos = (currentUser?.Position ?? "").Trim();
             bool isSalesRep = pos == "ผู้แทนขาย" || pos == "พนักงานขาย" || pos.Contains("ผู้แทน") || pos.Contains("พนักงานขาย");
-            if (isSalesRep) return false;
-
-            bool isManager = pos.Contains("ผู้จัดการ") || pos.ToLower().Contains("manager") || (currentUser?.Role?.Equals("manager", StringComparison.OrdinalIgnoreCase) ?? false);
-            return isManager || currentUser?.CanDownload == true;
+            return !isSalesRep;
         }
 
         [HttpGet]

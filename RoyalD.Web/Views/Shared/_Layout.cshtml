@@ -22,7 +22,7 @@
                                            .ToList();
 
     bool hasDash = isAdmin || allowedPagesList.Contains("dashboard");
-    bool hasCustomer = isAdmin || allowedPagesList.Contains("customer") || allowedPagesList.Contains("customers") || isSalesRep;
+    bool hasCustomer = true;
     bool hasBill = isAdmin || allowedPagesList.Contains("salesbill");
     bool hasCustProd = isAdmin || allowedPagesList.Contains("customerproduct") || (isSalesRep && allowedPagesList.Contains("salesbill"));
     bool hasGroupSales = isAdmin || allowedPagesList.Contains("productgroupsales");
