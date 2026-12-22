@@ -125,9 +125,20 @@ namespace RoyalD.Web.Controllers
                         && (d.RemainingAmount > 0 || d.Status == DebtStatus.Installment || (int)d.Status == 100)
                         && d.FullyPaidDate == null);
 
-                    q = q.Where(b => !b.IsCancelled && b.TotalAmount > 0 && (
-                        b.IsFullyPaid || (b.ReceiptNo != null && b.ReceiptNo != "") || !activeDebts.Any(d => d.BillNo == b.BillNo)
-                    ));
+                    q = q.Where(b => !b.IsCancelled && b.TotalAmount > 0
+                        && !activeDebts.Any(d => d.BillNo == b.BillNo)
+                        && (
+                            b.IsFullyPaid
+                            || (b.ReceiptNo != null && b.ReceiptNo != "")
+                            || _db.OutstandingDebts.Any(d =>
+                                d.BillNo == b.BillNo
+                                && (d.Status == DebtStatus.PaidCash
+                                    || d.Status == DebtStatus.PaidTransfer
+                                    || d.Status == DebtStatus.PaidCheck
+                                    || d.FullyPaidDate != null
+                                    || (d.RemainingAmount <= 0 && d.Status != DebtStatus.Cancelled && d.Status != DebtStatus.BadDebt)))
+                            || b.BillDate < cutoff2026
+                        ));
                 }
                 else if (status == "pending_audit")
                 {
@@ -135,14 +146,21 @@ namespace RoyalD.Web.Controllers
                 }
                 else if (status == "unpaid")
                 {
-                    q = q.Where(b => _db.OutstandingDebts.Any(d => 
-                        d.BillNo == b.BillNo
-                        && d.Status != DebtStatus.PaidCash 
-                        && d.Status != DebtStatus.PaidTransfer 
-                        && d.Status != DebtStatus.PaidCheck 
-                        && d.Status != DebtStatus.Cancelled
-                        && (d.RemainingAmount > 0 || d.Status == DebtStatus.Installment || (int)d.Status == 100)
-                        && d.FullyPaidDate == null));
+                    var cutoff2026 = new DateTime(2026, 1, 1);
+                    q = q.Where(b => !b.IsCancelled && b.TotalAmount > 0 && (
+                        _db.OutstandingDebts.Any(d => 
+                            d.BillNo == b.BillNo
+                            && d.Status != DebtStatus.PaidCash 
+                            && d.Status != DebtStatus.PaidTransfer 
+                            && d.Status != DebtStatus.PaidCheck 
+                            && d.Status != DebtStatus.Cancelled
+                            && (d.RemainingAmount > 0 || d.Status == DebtStatus.Installment || (int)d.Status == 100)
+                            && d.FullyPaidDate == null)
+                        || (b.BillDate >= cutoff2026
+                            && !b.IsFullyPaid
+                            && (b.ReceiptNo == null || b.ReceiptNo == "")
+                            && !_db.OutstandingDebts.Any(d => d.BillNo == b.BillNo))
+                    ));
                 }
                 else if (status == "overdue_under_120" || string.Equals(status, "overdue", StringComparison.OrdinalIgnoreCase))
                 {
@@ -638,16 +656,8 @@ namespace RoyalD.Web.Controllers
             int row = 2;
             foreach (var b in bills)
             {
-                bool hasActiveDebt = debtDict.TryGetValue(b.BillNo, out var d)
-                    && (d.RemainingAmount > 0 || d.Status == DebtStatus.Installment || (int)d.Status == 100)
-                    && d.FullyPaidDate == null
-                    && d.Status != DebtStatus.PaidCash
-                    && d.Status != DebtStatus.PaidTransfer
-                    && d.Status != DebtStatus.PaidCheck
-                    && d.Status != DebtStatus.Cancelled;
-
-                string statusText = (b.IsFullyPaid || !hasActiveDebt) ? "ชำระครบแล้ว" : d.Status.ToString();
-                decimal rem = hasActiveDebt ? d.RemainingAmount : 0m;
+                debtDict.TryGetValue(b.BillNo, out var d);
+                var (statusText, rem) = GetExportStatusAndRemaining(b, d);
 
                 sheet.Cells[row, 1].Value = b.BillNo;
                 sheet.Cells[row, 2].Value = b.BillDate.ToString("dd/MM/yyyy");
@@ -793,21 +803,168 @@ namespace RoyalD.Web.Controllers
 
             foreach (var b in bills)
             {
-                bool hasActiveDebt = debtDict.TryGetValue(b.BillNo, out var d)
-                    && (d.RemainingAmount > 0 || d.Status == DebtStatus.Installment || (int)d.Status == 100)
-                    && d.FullyPaidDate == null
-                    && d.Status != DebtStatus.PaidCash
-                    && d.Status != DebtStatus.PaidTransfer
-                    && d.Status != DebtStatus.PaidCheck
-                    && d.Status != DebtStatus.Cancelled;
-
-                string statusText = (b.IsFullyPaid || !hasActiveDebt) ? "ชำระครบแล้ว" : d.Status.ToString();
-                decimal rem = hasActiveDebt ? d.RemainingAmount : 0m;
+                debtDict.TryGetValue(b.BillNo, out var d);
+                var (statusText, rem) = GetExportStatusAndRemaining(b, d);
                 csv.AppendLine($"\"{b.BillNo}\",\"{b.BillDate:dd/MM/yyyy}\",\"{b.CustomerCode}\",\"{b.CustomerName?.Replace("\"", "\"\"")}\",\"{b.Province}\",\"{b.SalesRep}\",\"{b.TotalAmount:F2}\",\"{rem:F2}\",\"{statusText}\",\"{b.PoNumber}\"");
             }
 
             return File(System.Text.Encoding.UTF8.GetBytes(csv.ToString()), "text/csv; charset=utf-8", $"SalesBills_{DateTime.Now:yyyyMMddHHmmss}.csv");
         }
+
+        private static (string StatusText, decimal Remaining) GetExportStatusAndRemaining(SalesBill b, OutstandingDebt? d)
+        {
+            if (b.IsCancelled || d?.Status == DebtStatus.Cancelled)
+                return ("ยกเลิกบิล", 0m);
+
+            if (b.TotalAmount <= 0 && (d == null || d.RemainingAmount <= 0))
+                return ("-", 0m);
+
+            if (DebtStatusPermissionHelper.IsBillPaid(b, d))
+                return ("ชำระครบแล้ว", 0m);
+
+            if (d != null)
+                return (d.Status.ToString(), d.RemainingAmount);
+
+            return ($"ยังไม่ถึงกำหนด (เครดิต {b.Credit} วัน)", b.TotalAmount);
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> OrderSummary(
+            string? search,
+            string? poSearch,
+            string? productSearch,
+            string? salesRep,
+            DateTime? startDate,
+            DateTime? endDate,
+            int page = 1,
+            int pageSize = 30)
+        {
+            if (!string.Equals(User.Identity?.Name, "MTRD", StringComparison.OrdinalIgnoreCase))
+            {
+                return Forbid();
+            }
+
+            if (page < 1) page = 1;
+            if (pageSize < 1 || pageSize > 100) pageSize = 30;
+
+            while (startDate.HasValue && startDate.Value.Year > 2400) startDate = startDate.Value.AddYears(-543);
+            while (endDate.HasValue && endDate.Value.Year > 2400) endDate = endDate.Value.AddYears(-543);
+
+            var currentUser = await UserCacheHelper.GetCurrentUserAsync(_db, _cache, User.Identity?.Name);
+            bool isRestricted = currentUser != null && currentUser.Role != "admin";
+            string? userAllowedRegion = isRestricted && !string.IsNullOrEmpty(currentUser?.AllowedRegion) ? currentUser.AllowedRegion : null;
+            string? userAllowedProvinces = isRestricted && !string.IsNullOrEmpty(currentUser?.AllowedProvinces) ? currentUser.AllowedProvinces : null;
+            string? userAllowedDistricts = isRestricted && !string.IsNullOrEmpty(currentUser?.AllowedDistricts) ? currentUser.AllowedDistricts : null;
+
+            var q = _db.SalesBills.AsNoTracking().Where(b => !b.IsCancelled);
+
+            var areaScope = RegionHelper.ResolveAreaFilter(
+                isRestricted, userAllowedRegion, userAllowedProvinces, null, null);
+            if (areaScope.EffectiveProvinceVariants != null && areaScope.EffectiveProvinceVariants.Count > 0)
+            {
+                q = RegionHelper.ApplySalesBillAreaFilter(q, areaScope);
+            }
+
+            if (!string.IsNullOrEmpty(userAllowedDistricts))
+            {
+                var rawDist = userAllowedDistricts.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(d => d.Trim());
+                var allowedDistList = RegionHelper.ExpandDistrictVariants(rawDist);
+                if (allowedDistList != null && allowedDistList.Count > 0)
+                {
+                    q = q.Where(b => allowedDistList.Contains(b.District));
+                }
+            }
+
+            var allDbReps = await SalesRepHelper.GetAllKnownSalesRepsAsync(_db, _cache);
+            var (filterReps, selectedRepForUi, _) = SalesRepHelper.ResolveFilter(
+                isRestricted, currentUser?.SalesRepCode, salesRep, allDbReps);
+
+            if (filterReps != null && filterReps.Count > 0)
+            {
+                q = q.Where(b => filterReps.Contains(b.SalesRep));
+            }
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                q = ApplySearchFilter(q, search.Trim());
+            }
+
+            if (!string.IsNullOrWhiteSpace(poSearch))
+            {
+                var poTerm = poSearch.Trim();
+                q = q.Where(b => b.PoNumber.Contains(poTerm));
+            }
+
+            if (startDate.HasValue)
+            {
+                q = q.Where(b => b.BillDate >= startDate.Value.Date);
+            }
+            if (endDate.HasValue)
+            {
+                q = q.Where(b => b.BillDate <= endDate.Value.Date.AddDays(1).AddTicks(-1));
+            }
+
+            if (!string.IsNullOrWhiteSpace(productSearch))
+            {
+                var prodTerm = productSearch.Trim();
+                q = q.Where(b => _db.SalesBillItems.Any(i =>
+                    i.BillNo == b.BillNo &&
+                    (i.ProductCode.Contains(prodTerm) || i.ProductName.Contains(prodTerm))));
+            }
+
+            var totalBills = await q.CountAsync();
+            var grandTotal = totalBills > 0 ? await q.SumAsync(b => b.TotalAmount) : 0m;
+
+            var pageBills = await q
+                .OrderByDescending(b => b.BillDate)
+                .ThenByDescending(b => b.BillNo)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
+
+            var pageBillNos = pageBills.Select(b => b.BillNo).ToList();
+            var items = pageBillNos.Count > 0
+                ? await _db.SalesBillItems.AsNoTracking()
+                    .Where(i => pageBillNos.Contains(i.BillNo))
+                    .OrderBy(i => i.Id)
+                    .ToListAsync()
+                : new List<SalesBillItem>();
+
+            var itemDict = items.GroupBy(i => i.BillNo).ToDictionary(g => g.Key, g => g.ToList());
+
+            var availableReps = !string.IsNullOrEmpty(currentUser?.SalesRepCode)
+                ? currentUser.SalesRepCode.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(r => r.Trim()).ToList()
+                : allDbReps;
+
+            var vm = new OrderSummaryViewModel
+            {
+                Search = search,
+                PoSearch = poSearch,
+                ProductSearch = productSearch,
+                SalesRep = selectedRepForUi,
+                StartDate = startDate,
+                EndDate = endDate,
+                Page = page,
+                PageSize = pageSize,
+                TotalBills = totalBills,
+                GrandTotalAmount = grandTotal,
+                AvailableSalesReps = availableReps,
+                Bills = pageBills.Select(b => new OrderSummaryBillGroup
+                {
+                    BillNo = b.BillNo,
+                    BillDate = b.BillDate,
+                    PoNumber = b.PoNumber,
+                    CustomerCode = b.CustomerCode,
+                    CustomerName = b.CustomerName,
+                    SalesRep = b.SalesRep,
+                    TotalAmount = b.TotalAmount,
+                    Items = itemDict.TryGetValue(b.BillNo, out var list) ? list : new List<SalesBillItem>()
+                }).ToList()
+            };
+
+            return View(vm);
+        }
+
         private bool IsSalesRepUser()
         {
             if (User.IsInRole("admin") || (User.Identity?.Name?.ToLower() == "admin")) return false;

@@ -267,6 +267,11 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
                     return;
                 }
 
+                if (ConcurrentLoginHelper.IsAllowed(principal.Identity?.Name))
+                {
+                    return;
+                }
+
                 var cache = context.HttpContext.RequestServices.GetRequiredService<IMemoryCache>();
                 var cacheKey = $"UserSession_{userId}";
 

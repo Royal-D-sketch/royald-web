@@ -1,0 +1,179 @@
+@model RoyalD.Web.Models.OrderSummaryViewModel
+@using System.Globalization
+@{
+    ViewData["Title"] = "สรุปคำสั่งซื้อ (Order Summary)";
+    var inv = CultureInfo.InvariantCulture;
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h4 class="fw-bold mb-1" style="color:#0f766e;">
+            <i class="bi bi-cart-check-fill me-2"></i>สรุปคำสั่งซื้อ (แยกตามเลขที่บิล)
+        </h4>
+        <div class="text-muted small">แสดงรายการสินค้า จำนวน ราคาต่อหน่วย และยอดเงินของแต่ละเลขที่บิล (เฉพาะรหัส MTRD)</div>
+    </div>
+</div>
+
+<!-- Filter Bar -->
+<div class="card shadow-sm border-0 mb-3" style="border-radius:12px;">
+    <div class="card-body">
+        <form method="get" action="/SalesBill/OrderSummary" class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small fw-bold text-secondary mb-1">ค้นหาบิล / ลูกค้า</label>
+                <input type="text" name="search" value="@Model.Search" class="form-control form-control-sm" placeholder="เลขที่บิล / รหัสลูกค้า / ชื่อร้าน..." />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-secondary mb-1">ค้นหาเลขที่ PO</label>
+                <input type="text" name="poSearch" value="@Model.PoSearch" class="form-control form-control-sm" placeholder="PO Number..." />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-secondary mb-1">ค้นหาสินค้า</label>
+                <input type="text" name="productSearch" value="@Model.ProductSearch" class="form-control form-control-sm" placeholder="รหัส / ชื่อสินค้า..." />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-secondary mb-1">ผู้แทนขาย</label>
+                <select name="salesRep" class="form-select form-select-sm">
+                    <option value="">-- ทั้งหมด --</option>
+                    @foreach (var rep in Model.AvailableSalesReps)
+                    {
+                        <option value="@rep" selected="@(Model.SalesRep == rep)">@rep</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-1">
+                <label class="form-label small fw-bold text-secondary mb-1">วันที่เริ่ม</label>
+                <input type="date" name="startDate" value="@(Model.StartDate?.ToString("yyyy-MM-dd", inv))" class="form-control form-control-sm" />
+            </div>
+            <div class="col-md-1">
+                <label class="form-label small fw-bold text-secondary mb-1">วันที่สิ้นสุด</label>
+                <input type="date" name="endDate" value="@(Model.EndDate?.ToString("yyyy-MM-dd", inv))" class="form-control form-control-sm" />
+            </div>
+            <div class="col-md-1 d-flex gap-1">
+                <button type="submit" class="btn btn-sm btn-success w-100 fw-bold" style="background:#0f766e;border-color:#0f766e;">
+                    <i class="bi bi-search"></i>
+                </button>
+                <a href="/SalesBill/OrderSummary" class="btn btn-sm btn-outline-secondary" title="ล้างตัวกรอง">
+                    <i class="bi bi-x-lg"></i>
+                </a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Summary KPIs -->
+<div class="row g-3 mb-3">
+    <div class="col-md-4 col-sm-6">
+        <div class="card border-0 shadow-sm h-100" style="border-radius:12px;background:#ecfdf5;">
+            <div class="card-body py-2 px-3">
+                <div class="small text-muted fw-semibold">จำนวนบิลคำสั่งซื้อ</div>
+                <div class="fs-4 fw-bold" style="color:#0f766e;">@Model.TotalBills.ToString("N0") <span class="fs-6 fw-normal">บิล</span></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4 col-sm-6">
+        <div class="card border-0 shadow-sm h-100" style="border-radius:12px;background:#fefce8;">
+            <div class="card-body py-2 px-3">
+                <div class="small text-muted fw-semibold">ยอดเงินรวมทั้งหมด</div>
+                <div class="fs-4 fw-bold text-warning-emphasis">@Model.GrandTotalAmount.ToString("N2") <span class="fs-6 fw-normal">บาท</span></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (!Model.Bills.Any())
+{
+    <div class="alert alert-info shadow-sm border-0">
+        <i class="bi bi-info-circle me-2"></i>ไม่พบรายการคำสั่งซื้อตามเงื่อนไขที่ค้นหา
+    </div>
+}
+else
+{
+    foreach (var bill in Model.Bills)
+    {
+        <div class="card shadow-sm border-0 mb-3" style="border-radius:12px;overflow:hidden;">
+            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2 py-2 px-3" style="background:#f0fdfa;border-bottom:1px solid #ccfbf1;">
+                <div class="d-flex align-items-center flex-wrap gap-3">
+                    <a href="/SalesBill/Detail?id=@Uri.EscapeDataString(bill.BillNo)&returnUrl=@Uri.EscapeDataString(Context.Request.Path + Context.Request.QueryString)"
+                       class="fw-bold text-decoration-none fs-6" style="color:#0f766e;">
+                        <i class="bi bi-receipt me-1"></i>@bill.BillNo
+                    </a>
+                    <span class="badge bg-white text-dark border">วันที่: @bill.BillDate.ToString("dd/MM/yyyy", inv)</span>
+                    @if (!string.IsNullOrEmpty(bill.PoNumber))
+                    {
+                        <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">PO: @bill.PoNumber</span>
+                    }
+                    <span class="fw-semibold text-dark">
+                        <code>@bill.CustomerCode</code> @bill.CustomerName
+                    </span>
+                    <span class="badge bg-secondary-subtle text-secondary-emphasis">ผู้แทน: @bill.SalesRep</span>
+                </div>
+                <div class="fw-bold fs-6" style="color:#0369a1;">
+                    ยอดรวมบิล: @bill.TotalAmount.ToString("N2") บาท
+                </div>
+            </div>
+            <div class="card-body p-0">
+                @if (!bill.Items.Any())
+                {
+                    <div class="p-3 text-muted small">ไม่มีข้อมูลรายการสินค้าในบิลนี้</div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover mb-0 align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="text-center" style="width:55px;">#</th>
+                                    <th style="width:130px;">รหัสสินค้า</th>
+                                    <th>รายการสินค้า</th>
+                                    <th class="text-end" style="width:130px;">จำนวน</th>
+                                    <th class="text-end" style="width:140px;">ราคาต่อหน่วย</th>
+                                    <th class="text-end" style="width:110px;">ส่วนลด</th>
+                                    <th class="text-end" style="width:150px;">จำนวนเงิน (บาท)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @{ int idx = 1; }
+                                @foreach (var item in bill.Items)
+                                {
+                                    <tr>
+                                        <td class="text-center text-muted">@(idx++)</td>
+                                        <td><code>@item.ProductCode</code></td>
+                                        <td class="fw-medium">@item.ProductName</td>
+                                        <td class="text-end">@item.Qty.ToString("N2") @item.Unit</td>
+                                        <td class="text-end">@item.Price.ToString("N2")</td>
+                                        <td class="text-end text-danger">@(item.Discount > 0 ? item.Discount.ToString("N2") : "-")</td>
+                                        <td class="text-end fw-bold">@item.Amount.ToString("N2")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    @if (Model.TotalPages > 1)
+    {
+        <nav aria-label="Page navigation" class="mt-3">
+            <ul class="pagination pagination-sm justify-content-center flex-wrap">
+                <li class="page-item @(Model.Page <= 1 ? "disabled" : "")">
+                    <a class="page-link" href="@Url.Action("OrderSummary", new { search = Model.Search, poSearch = Model.PoSearch, productSearch = Model.ProductSearch, salesRep = Model.SalesRep, startDate = Model.StartDate?.ToString("yyyy-MM-dd", inv), endDate = Model.EndDate?.ToString("yyyy-MM-dd", inv), page = Model.Page - 1 })">ก่อนหน้า</a>
+                </li>
+                @{
+                    int startP = Math.Max(1, Model.Page - 2);
+                    int endP = Math.Min(Model.TotalPages, Model.Page + 2);
+                }
+                @for (int p = startP; p <= endP; p++)
+                {
+                    <li class="page-item @(p == Model.Page ? "active" : "")">
+                        <a class="page-link" href="@Url.Action("OrderSummary", new { search = Model.Search, poSearch = Model.PoSearch, productSearch = Model.ProductSearch, salesRep = Model.SalesRep, startDate = Model.StartDate?.ToString("yyyy-MM-dd", inv), endDate = Model.EndDate?.ToString("yyyy-MM-dd", inv), page = p })">@p</a>
+                    </li>
+                }
+                <li class="page-item @(Model.Page >= Model.TotalPages ? "disabled" : "")">
+                    <a class="page-link" href="@Url.Action("OrderSummary", new { search = Model.Search, poSearch = Model.PoSearch, productSearch = Model.ProductSearch, salesRep = Model.SalesRep, startDate = Model.StartDate?.ToString("yyyy-MM-dd", inv), endDate = Model.EndDate?.ToString("yyyy-MM-dd", inv), page = Model.Page + 1 })">ถัดไป</a>
+                </li>
+            </ul>
+        </nav>
+    }
+}

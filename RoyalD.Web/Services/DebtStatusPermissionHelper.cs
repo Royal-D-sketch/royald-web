@@ -250,13 +250,30 @@ namespace RoyalD.Web.Services
             // บิลที่ถูกยกเลิก ไม่ถือว่าเป็นบิลที่ชำระแล้วเด็ดขาด
             if (bill?.IsCancelled == true || debt?.Status == DebtStatus.Cancelled) return false;
 
-            // บิลยอด 0.00 บาท (รายการไม่คิดเงิน) ไม่แสดงสถานะชำระแล้ว
-            if (bill != null && bill.TotalAmount <= 0 && debt == null) return false;
+            // บิลยอด 0.00 บาท (รายการไม่คิดเงิน) ไม่ถือเป็นบิลค้างชำระ และไม่แสดงสถานะชำระแล้ว
+            if (bill != null && bill.TotalAmount <= 0 && (debt == null || debt.RemainingAmount <= 0)) return false;
 
-            // ยึดยอดลูกหนี้ค้างชำระเป็นหลัก: ถ้าไม่อยู่ในตารางลูกหนี้ค้าง (debt == null) ถือว่ารับชำระแล้ว
-            if (debt == null) return true;
+            // หากยังมีการ์ดลูกหนี้ค้างชำระอยู่ (เช่น ยอดยกมาก่อนปี 2026 หรือบิลค้างทั่วไป) ต้องถือว่ายังไม่ชำระครบเสมอ
+            if (debt != null
+                && (debt.RemainingAmount > 0 || debt.Status == DebtStatus.Installment || (int)debt.Status == 100)
+                && !debt.FullyPaidDate.HasValue
+                && debt.Status != DebtStatus.PaidCash
+                && debt.Status != DebtStatus.PaidTransfer
+                && debt.Status != DebtStatus.PaidCheck
+                && debt.Status != DebtStatus.Cancelled)
+            {
+                return false;
+            }
 
             if (bill != null && (!string.IsNullOrEmpty(bill.ReceiptNo) || bill.IsFullyPaid)) return true;
+
+            // ถ้าไม่อยู่ในตารางลูกหนี้ค้าง (debt == null):
+            // - บิลเก่าก่อนปี 2026 ถือว่ารับชำระแล้ว
+            // - บิลตั้งแต่ปี 2026 เป็นต้นไปที่ยังไม่มีเลขที่ใบเสร็จและยังไม่ถูกตั้ง IsFullyPaid ให้ถือว่ายังไม่รับชำระ
+            if (debt == null)
+            {
+                return bill != null && bill.BillDate < new DateTime(2026, 1, 1);
+            }
 
             if (debt.Status == DebtStatus.PaidCash || 
                 debt.Status == DebtStatus.PaidTransfer || 

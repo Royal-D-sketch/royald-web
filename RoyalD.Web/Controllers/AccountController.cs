@@ -233,13 +233,22 @@ namespace RoyalD.Web.Controllers
             bool isSalesRep = !isMasterAdmin && (user.Position == "ผู้แทนขาย" || user.Position == "พนักงานขาย" || user.Position.Contains("ผู้แทน") || user.Position.Contains("พนักงานขาย"));
             string roleNormalized = isMasterAdmin ? "admin" : (user.Role?.Trim().ToLower() ?? "user");
 
-            // บังคับใช้งานได้ทีละ 1 เครื่อง: สร้าง Session Token ใหม่สำหรับเครื่องนี้
+            // สร้าง Session Token สำหรับ Cookie ของเครื่องนี้
             string sessionToken = Guid.NewGuid().ToString("N");
-            user.CurrentSessionToken = sessionToken;
             user.LastLoginAt = DateTime.UtcNow;
 
-            // อัปเดต Cache ทันที เพื่อตัดเซสชันเครื่องเดิมโดยพลัน
-            _cache.Set($"UserSession_{user.Id}", sessionToken, TimeSpan.FromHours(24));
+            if (ConcurrentLoginHelper.IsAllowed(user.Username))
+            {
+                // อนุญาตให้เข้าใช้งานพร้อมกันหลายเครื่องได้ (ไม่ตัดเซสชันเครื่องอื่น)
+                user.CurrentSessionToken = "";
+                _cache.Remove($"UserSession_{user.Id}");
+            }
+            else
+            {
+                // บังคับใช้งานได้ทีละ 1 เครื่อง: อัปเดต Token และ Cache เพื่อตัดเซสชันเครื่องเดิมโดยพลัน
+                user.CurrentSessionToken = sessionToken;
+                _cache.Set($"UserSession_{user.Id}", sessionToken, TimeSpan.FromHours(24));
+            }
 
             // สิทธิ์การดาวน์โหลดและแคปหน้าจอ:
             // 1. แอดมิน (Admin) -> ปลดล็อค 100%
@@ -341,6 +350,11 @@ namespace RoyalD.Web.Controllers
                 return Json(new { valid = false, reason = "invalid_token" });
             }
 
+            if (ConcurrentLoginHelper.IsAllowed(User.Identity?.Name))
+            {
+                return Json(new { valid = true });
+            }
+
             var cacheKey = $"UserSession_{userId}";
             if (!_cache.TryGetValue(cacheKey, out string? validToken))
             {
@@ -371,7 +385,7 @@ namespace RoyalD.Web.Controllers
             var userIdStr = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             var sessionTokenClaim = User.FindFirst("SessionToken")?.Value;
 
-            if (int.TryParse(userIdStr, out int userId))
+            if (int.TryParse(userIdStr, out int userId) && !ConcurrentLoginHelper.IsAllowed(username))
             {
                 var dbUser = await _db.Users.FindAsync(userId);
                 // ล้าง CurrentSessionToken เฉพาะเมื่อตรงกับเซสชันนี้เท่านั้น (เพื่อไม่ให้ไปตัดเซสชันของเครื่องใหม่)

@@ -359,9 +359,13 @@
                 @if (hasBill || hasCustProd || hasGroupSales || hasCancel || hasReturnedToAccount)
                 {
                     <div class="nav-section">บิลขาย</div>
-                    @if (hasBill) { <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "SalesBill" ? "active" : "")"
+                    @if (hasBill) { <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "SalesBill" && ViewContext.RouteData.Values["action"]?.ToString() != "OrderSummary" ? "active" : "")"
                        href="/SalesBill">
                         <i class="bi bi-receipt"></i> รายการบิลขาย
+                    </a> }
+                    @if (string.Equals(User.Identity?.Name, "MTRD", StringComparison.OrdinalIgnoreCase)) { <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "SalesBill" && ViewContext.RouteData.Values["action"]?.ToString() == "OrderSummary" ? "active" : "")"
+                       href="/SalesBill/OrderSummary">
+                        <i class="bi bi-cart-check"></i> สรุปคำสั่งซื้อ
                     </a> }
                     @if (hasCustProd) { <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "SalesReport" && ViewContext.RouteData.Values["action"]?.ToString() == "CustomerProduct" ? "active" : "")"
                        href="/SalesReport/CustomerProduct">
@@ -999,7 +1003,7 @@ else
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script>
         // ตรวจสอบเซสชันเดี่ยว (Single Active Session: บังคับ 1 บัญชีใช้งานได้ทีละ 1 เครื่อง)
-        @if (User.Identity?.IsAuthenticated == true)
+        @if (User.Identity?.IsAuthenticated == true && !RoyalD.Web.Services.ConcurrentLoginHelper.IsAllowed(User.Identity?.Name))
         {
             <text>
             (function() {

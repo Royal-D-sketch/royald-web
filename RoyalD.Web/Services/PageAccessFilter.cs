@@ -70,6 +70,10 @@ namespace RoyalD.Web.Services
                 bool isAllowed = false;
                 if (controller == "dashboard" && allowedList.Contains("dashboard")) isAllowed = true;
                 else if (controller == "customer") isAllowed = true;
+                else if (controller == "salesbill" && action == "ordersummary")
+                {
+                    isAllowed = username.Equals("MTRD", StringComparison.OrdinalIgnoreCase);
+                }
                 else if (controller == "salesbill" && allowedList.Contains("salesbill")) isAllowed = true;
                 else if (controller == "creditnote")
                 {
