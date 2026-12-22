@@ -365,7 +365,7 @@
                     </a> }
                     @if (RoyalD.Web.Services.DebtStatusPermissionHelper.CanAccessOrderSummaryMt(User)) { <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "SalesBill" && ViewContext.RouteData.Values["action"]?.ToString() == "OrderSummary" ? "active" : "")"
                        href="/SalesBill/OrderSummary">
-                        <i class="bi bi-cart-check"></i> สรุปคำสั่งซื้อ MT
+                        <i class="bi bi-cart-check"></i> @RoyalD.Web.Services.DebtStatusPermissionHelper.GetOrderSummaryMenuTitle(User)
                     </a> }
                     @if (hasCustProd) { <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "SalesReport" && ViewContext.RouteData.Values["action"]?.ToString() == "CustomerProduct" ? "active" : "")"
                        href="/SalesReport/CustomerProduct">

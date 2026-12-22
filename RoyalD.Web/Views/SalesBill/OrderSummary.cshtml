@@ -1,7 +1,8 @@
 @model RoyalD.Web.Models.OrderSummaryViewModel
 @using System.Globalization
 @{
-    ViewData["Title"] = "สรุปคำสั่งซื้อ MT";
+    string menuTitle = (string)(ViewBag.MenuTitle ?? "สรุปคำสั่งซื้อ");
+    ViewData["Title"] = menuTitle;
     var inv = CultureInfo.InvariantCulture;
     bool canExport = ViewBag.CanExport == true;
 }
@@ -9,18 +10,18 @@
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <div>
         <h4 class="fw-bold mb-1" style="color:#0f766e;">
-            <i class="bi bi-cart-check-fill me-2"></i>สรุปคำสั่งซื้อ MT (แยกตามเลขที่บิล)
+            <i class="bi bi-cart-check-fill me-2"></i>@menuTitle (แยกตามเลขที่บิล)
         </h4>
         <div class="text-muted small">แสดงรายการสินค้า จำนวน ราคาต่อหน่วย และยอดเงินของแต่ละเลขที่บิล</div>
     </div>
     @if (canExport)
     {
         <div class="d-flex gap-2">
-            <a href="@Url.Action("ExportOrderSummaryExcel", "SalesBill", new { search = Model.Search, poSearch = Model.PoSearch, productSearch = Model.ProductSearch, salesRep = Model.SalesRep, startDate = Model.StartDate?.ToString("yyyy-MM-dd", inv), endDate = Model.EndDate?.ToString("yyyy-MM-dd", inv) })"
+            <a href="@Url.Action("ExportOrderSummaryExcel", "SalesBill", new { search = Model.Search, poSearch = Model.PoSearch, productSearch = Model.ProductSearch, salesRep = Model.SalesRep, region = Model.Region, startDate = Model.StartDate?.ToString("yyyy-MM-dd", inv), endDate = Model.EndDate?.ToString("yyyy-MM-dd", inv) })"
                class="btn btn-success btn-sm fw-bold">
                 <i class="bi bi-file-earmark-excel me-1"></i>Export Excel
             </a>
-            <a href="@Url.Action("ExportOrderSummaryPdf", "SalesBill", new { search = Model.Search, poSearch = Model.PoSearch, productSearch = Model.ProductSearch, salesRep = Model.SalesRep, startDate = Model.StartDate?.ToString("yyyy-MM-dd", inv), endDate = Model.EndDate?.ToString("yyyy-MM-dd", inv) })"
+            <a href="@Url.Action("ExportOrderSummaryPdf", "SalesBill", new { search = Model.Search, poSearch = Model.PoSearch, productSearch = Model.ProductSearch, salesRep = Model.SalesRep, region = Model.Region, startDate = Model.StartDate?.ToString("yyyy-MM-dd", inv), endDate = Model.EndDate?.ToString("yyyy-MM-dd", inv) })"
                target="_blank"
                class="btn btn-danger btn-sm fw-bold">
                 <i class="bi bi-file-earmark-pdf me-1"></i>Export PDF (A4)
@@ -32,7 +33,8 @@
 <!-- Filter Bar -->
 <div class="card shadow-sm border-0 mb-3" style="border-radius:12px;">
     <div class="card-body">
-        <form method="get" action="/SalesBill/OrderSummary" class="row g-2 align-items-end">
+        <form method="get" action="/SalesBill/OrderSummary" id="filter-form" class="row g-2 align-items-end">
+            <input type="hidden" name="region" id="region-input" value="@Model.Region" />
             <div class="col-md-3">
                 <label class="form-label small fw-bold text-secondary mb-1">ค้นหาบิล / ลูกค้า</label>
                 <input type="text" name="search" value="@Model.Search" class="form-control form-control-sm" placeholder="เลขที่บิล / รหัสลูกค้า / ชื่อร้าน..." />
@@ -70,6 +72,34 @@
                 <a href="/SalesBill/OrderSummary" class="btn btn-sm btn-outline-secondary" title="ล้างตัวกรอง">
                     <i class="bi bi-x-lg"></i>
                 </a>
+            </div>
+            <div class="col-12 pt-2 mt-2 border-top border-info border-opacity-25 d-flex flex-wrap align-items-center gap-2">
+                <span class="small fw-bold text-secondary me-1"><i class="bi bi-funnel-fill text-primary"></i> กรองพื้นที่ด่วน:</span>
+                @{
+                    string rawReg = Model.Region ?? "";
+                    var curRegs = rawReg.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).ToList();
+                    bool isAllArea = curRegs.Count == 0;
+                    bool isOnline = curRegs.Any(r => r == "ออนไลน์" || r == "บิลขายออนไลน์");
+                    bool isBkkVicinity = curRegs.Any(r => r == "กรุงเทพ, นนทบุรี, สมุทรปราการ" || r == "กรุงเทพ,นนทบุรี,สมุทรปราการ" || r == "กรุงเทพฯ และปริมณฑล");
+                    bool isUpcountry = curRegs.Any(r => r == "ต่างจังหวัด");
+                    bool isModernTrade = curRegs.Any(r => r == "โมเดิร์นเทรด");
+                }
+                <button type="button" onclick="toggleAreaGroup('')" class="btn btn-sm rounded-pill px-3 fw-bold @(isAllArea ? "btn-primary shadow-sm" : "btn-outline-secondary bg-white")" title="แสดงบิลทุกพื้นที่">
+                    🌐 บิลขายทั้งหมด
+                </button>
+                <button type="button" onclick="toggleAreaGroup('ออนไลน์')" class="btn btn-sm rounded-pill px-3 fw-bold @(isOnline ? "btn-dark shadow-sm border-2 border-dark" : "btn-outline-dark bg-white")" title="คลิกเพื่อเลือก/ยกเลิก (เลือกหลายอันได้)">
+                    @(isOnline ? "✓ " : "")🛒 บิลขายออนไลน์ (บริษัท* และ บริษัทT)
+                </button>
+                <button type="button" onclick="toggleAreaGroup('กรุงเทพ, นนทบุรี, สมุทรปราการ')" class="btn btn-sm rounded-pill px-3 fw-bold @(isBkkVicinity ? "btn-info text-dark shadow-sm border-2 border-info" : "btn-outline-info text-dark bg-white")" title="คลิกเพื่อเลือก/ยกเลิก (เลือกหลายอันได้)">
+                    @(isBkkVicinity ? "✓ " : "")🏙️ บิลขายกรุงเทพ,นนทบุรี,สมุทรปราการ
+                </button>
+                <button type="button" onclick="toggleAreaGroup('ต่างจังหวัด')" class="btn btn-sm rounded-pill px-3 fw-bold @(isUpcountry ? "btn-success shadow-sm border-2 border-success" : "btn-outline-success bg-white")" title="คลิกเพื่อเลือก/ยกเลิก (เลือกหลายอันได้)">
+                    @(isUpcountry ? "✓ " : "")🚚 บิลขายต่างจังหวัด
+                </button>
+                <button type="button" onclick="toggleAreaGroup('โมเดิร์นเทรด')" class="btn btn-sm rounded-pill px-3 fw-bold @(isModernTrade ? "btn-warning text-dark shadow-sm border-2 border-dark" : "btn-outline-warning text-dark bg-white")" title="คลิกเพื่อเลือก/ยกเลิก (เลือกหลายอันได้)">
+                    @(isModernTrade ? "✓ " : "")🏢 บิลขายModern Trade
+                </button>
+                <small class="text-muted ms-auto d-none d-md-inline" style="font-size:0.8rem;"><i class="bi bi-info-circle me-1"></i>สามารถกดเลือกหลายพื้นที่พร้อมกันได้ เช่น โมเดิร์นเทรด + ต่างจังหวัด</small>
             </div>
         </form>
     </div>
@@ -173,7 +203,7 @@ else
         <nav aria-label="Page navigation" class="mt-3">
             <ul class="pagination pagination-sm justify-content-center flex-wrap">
                 <li class="page-item @(Model.Page <= 1 ? "disabled" : "")">
-                    <a class="page-link" href="@Url.Action("OrderSummary", new { search = Model.Search, poSearch = Model.PoSearch, productSearch = Model.ProductSearch, salesRep = Model.SalesRep, startDate = Model.StartDate?.ToString("yyyy-MM-dd", inv), endDate = Model.EndDate?.ToString("yyyy-MM-dd", inv), page = Model.Page - 1 })">ก่อนหน้า</a>
+                    <a class="page-link" href="@Url.Action("OrderSummary", new { search = Model.Search, poSearch = Model.PoSearch, productSearch = Model.ProductSearch, salesRep = Model.SalesRep, region = Model.Region, startDate = Model.StartDate?.ToString("yyyy-MM-dd", inv), endDate = Model.EndDate?.ToString("yyyy-MM-dd", inv), page = Model.Page - 1 })">ก่อนหน้า</a>
                 </li>
                 @{
                     int startP = Math.Max(1, Model.Page - 2);
@@ -182,13 +212,42 @@ else
                 @for (int p = startP; p <= endP; p++)
                 {
                     <li class="page-item @(p == Model.Page ? "active" : "")">
-                        <a class="page-link" href="@Url.Action("OrderSummary", new { search = Model.Search, poSearch = Model.PoSearch, productSearch = Model.ProductSearch, salesRep = Model.SalesRep, startDate = Model.StartDate?.ToString("yyyy-MM-dd", inv), endDate = Model.EndDate?.ToString("yyyy-MM-dd", inv), page = p })">@p</a>
+                        <a class="page-link" href="@Url.Action("OrderSummary", new { search = Model.Search, poSearch = Model.PoSearch, productSearch = Model.ProductSearch, salesRep = Model.SalesRep, region = Model.Region, startDate = Model.StartDate?.ToString("yyyy-MM-dd", inv), endDate = Model.EndDate?.ToString("yyyy-MM-dd", inv), page = p })">@p</a>
                     </li>
                 }
                 <li class="page-item @(Model.Page >= Model.TotalPages ? "disabled" : "")">
-                    <a class="page-link" href="@Url.Action("OrderSummary", new { search = Model.Search, poSearch = Model.PoSearch, productSearch = Model.ProductSearch, salesRep = Model.SalesRep, startDate = Model.StartDate?.ToString("yyyy-MM-dd", inv), endDate = Model.EndDate?.ToString("yyyy-MM-dd", inv), page = Model.Page + 1 })">ถัดไป</a>
+                    <a class="page-link" href="@Url.Action("OrderSummary", new { search = Model.Search, poSearch = Model.PoSearch, productSearch = Model.ProductSearch, salesRep = Model.SalesRep, region = Model.Region, startDate = Model.StartDate?.ToString("yyyy-MM-dd", inv), endDate = Model.EndDate?.ToString("yyyy-MM-dd", inv), page = Model.Page + 1 })">ถัดไป</a>
                 </li>
             </ul>
         </nav>
     }
 }
+
+<script>
+function toggleAreaGroup(regVal) {
+    const regInput = document.getElementById('region-input');
+    if (!regVal) {
+        if (regInput) regInput.value = '';
+        document.getElementById('filter-form').submit();
+        return;
+    }
+
+    let curVal = regInput && regInput.value ? regInput.value.trim() : '';
+    let selected = curVal ? curVal.split(',').map(s => s.trim()).filter(s => s) : [];
+
+    const idx = selected.indexOf(regVal);
+    if (idx >= 0) {
+        selected.splice(idx, 1);
+    } else {
+        selected.push(regVal);
+    }
+
+    if (selected.length === 0 || selected.length === 4) {
+        if (regInput) regInput.value = '';
+    } else {
+        if (regInput) regInput.value = selected.join(',');
+    }
+
+    document.getElementById('filter-form').submit();
+}
+</script>

@@ -267,6 +267,17 @@ namespace RoyalD.Web.Services
         }
 
         /// <summary>
+        /// ชื่อเมนูสรุปคำสั่งซื้อ: MTRD ใช้ "สรุปคำสั่งซื้อ MT", รหัสอื่นใช้ "สรุปคำสั่งซื้อ"
+        /// </summary>
+        public static string GetOrderSummaryMenuTitle(System.Security.Claims.ClaimsPrincipal? user)
+        {
+            var username = (user?.Identity?.Name ?? "").Trim();
+            return username.Equals("MTRD", StringComparison.OrdinalIgnoreCase)
+                ? "สรุปคำสั่งซื้อ MT"
+                : "สรุปคำสั่งซื้อ";
+        }
+
+        /// <summary>
         /// ตรวจสอบว่าผู้ใช้ไม่มีลายน้ำและสามารถ Export PDF/Excel ได้
         /// </summary>
         public static bool CanExportWithoutWatermark(AppUser? user)

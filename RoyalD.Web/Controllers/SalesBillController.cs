@@ -833,6 +833,7 @@ namespace RoyalD.Web.Controllers
             string? poSearch,
             string? productSearch,
             string? salesRep,
+            string? region,
             DateTime? startDate,
             DateTime? endDate)
         {
@@ -848,7 +849,7 @@ namespace RoyalD.Web.Controllers
             var q = _db.SalesBills.AsNoTracking().Where(b => !b.IsCancelled);
 
             var areaScope = RegionHelper.ResolveAreaFilter(
-                isRestricted, userAllowedRegion, userAllowedProvinces, null, null);
+                isRestricted, userAllowedRegion, userAllowedProvinces, region, null);
             if (areaScope.EffectiveProvinceVariants != null && areaScope.EffectiveProvinceVariants.Count > 0)
             {
                 q = RegionHelper.ApplySalesBillAreaFilter(q, areaScope);
@@ -920,6 +921,7 @@ namespace RoyalD.Web.Controllers
             string? poSearch,
             string? productSearch,
             string? salesRep,
+            string? region,
             DateTime? startDate,
             DateTime? endDate,
             int page = 1,
@@ -934,7 +936,7 @@ namespace RoyalD.Web.Controllers
             if (pageSize < 1 || pageSize > 100) pageSize = 30;
 
             var (q, currentUser, availableReps) = await BuildOrderSummaryQueryAsync(
-                search, poSearch, productSearch, salesRep, startDate, endDate);
+                search, poSearch, productSearch, salesRep, region, startDate, endDate);
 
             var totalBills = await q.CountAsync();
             var grandTotal = totalBills > 0 ? await q.SumAsync(b => b.TotalAmount) : 0m;
@@ -957,6 +959,7 @@ namespace RoyalD.Web.Controllers
             var itemDict = items.GroupBy(i => i.BillNo).ToDictionary(g => g.Key, g => g.ToList());
 
             ViewBag.CanExport = DebtStatusPermissionHelper.CanExportWithoutWatermark(currentUser);
+            ViewBag.MenuTitle = DebtStatusPermissionHelper.GetOrderSummaryMenuTitle(User);
 
             var vm = new OrderSummaryViewModel
             {
@@ -964,6 +967,7 @@ namespace RoyalD.Web.Controllers
                 PoSearch = poSearch,
                 ProductSearch = productSearch,
                 SalesRep = salesRep,
+                Region = region,
                 StartDate = startDate,
                 EndDate = endDate,
                 Page = page,
@@ -993,13 +997,14 @@ namespace RoyalD.Web.Controllers
             string? poSearch,
             string? productSearch,
             string? salesRep,
+            string? region,
             DateTime? startDate,
             DateTime? endDate)
         {
             if (!DebtStatusPermissionHelper.CanAccessOrderSummaryMt(User)) return Forbid();
 
             var (q, currentUser, _) = await BuildOrderSummaryQueryAsync(
-                search, poSearch, productSearch, salesRep, startDate, endDate);
+                search, poSearch, productSearch, salesRep, region, startDate, endDate);
             if (!DebtStatusPermissionHelper.CanExportWithoutWatermark(currentUser)) return Forbid();
 
             var bills = await q
@@ -1121,14 +1126,16 @@ namespace RoyalD.Web.Controllers
             string? poSearch,
             string? productSearch,
             string? salesRep,
+            string? region,
             DateTime? startDate,
             DateTime? endDate)
         {
             if (!DebtStatusPermissionHelper.CanAccessOrderSummaryMt(User)) return Forbid();
 
             var (q, currentUser, availableReps) = await BuildOrderSummaryQueryAsync(
-                search, poSearch, productSearch, salesRep, startDate, endDate);
+                search, poSearch, productSearch, salesRep, region, startDate, endDate);
             if (!DebtStatusPermissionHelper.CanExportWithoutWatermark(currentUser)) return Forbid();
+            ViewBag.MenuTitle = DebtStatusPermissionHelper.GetOrderSummaryMenuTitle(User);
 
             var bills = await q
                 .OrderByDescending(b => b.BillDate)

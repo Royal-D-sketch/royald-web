@@ -71,7 +71,7 @@
 
     <div class="text-center mb-2">
         <div class="fw-bold" style="font-size:15px;color:#0f766e;">บริษัท รอแยล-ดี (ไทยแลนด์) จำกัด</div>
-        <div class="fw-bold" style="font-size:13px;">รายงานสรุปคำสั่งซื้อ MT (แยกตามเลขที่บิล)</div>
+        <div class="fw-bold" style="font-size:13px;">รายงาน@(ViewBag.MenuTitle ?? "สรุปคำสั่งซื้อ") (แยกตามเลขที่บิล)</div>
         <div style="font-size:10.5px;color:#475569;">
             พิมพ์เมื่อ: @DateTime.Now.ToString("dd/MM/yyyy HH:mm", inv)
             | จำนวนบิล: @Model.TotalBills.ToString("N0") บิล
