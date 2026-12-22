@@ -1,0 +1,139 @@
+@model RoyalD.Web.Models.OrderSummaryViewModel
+@using System.Globalization
+@{
+    Layout = null;
+    var inv = CultureInfo.InvariantCulture;
+}
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="utf-8" />
+    <title>สรุปคำสั่งซื้อ MT - Royal-D</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <style>
+        @@page {
+            size: A4 portrait;
+            margin: 10mm;
+        }
+        body {
+            font-family: 'Sarabun', 'Tahoma', sans-serif;
+            font-size: 11px;
+            color: #1e293b;
+            background: #fff;
+        }
+        .print-actions {
+            margin-bottom: 12px;
+        }
+        @@media print {
+            .print-actions { display: none !important; }
+            body { margin: 0; }
+        }
+        table.a4-table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+        }
+        table.a4-table th,
+        table.a4-table td {
+            border: 1px solid #334155;
+            padding: 4px 5px;
+            vertical-align: top;
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+            white-space: normal;
+        }
+        table.a4-table th {
+            background: #0f766e !important;
+            color: #fff !important;
+            text-align: center;
+            font-weight: 700;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+        .bill-sep {
+            background: #f0fdfa !important;
+            font-weight: 700;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+        .text-end { text-align: right !important; }
+        .text-center { text-align: center !important; }
+    </style>
+</head>
+<body class="p-3">
+    <div class="print-actions d-flex justify-content-between align-items-center">
+        <div>
+            <button onclick="window.print()" class="btn btn-danger btn-sm fw-bold px-3">พิมพ์ / บันทึกเป็น PDF (A4)</button>
+            <button onclick="window.close()" class="btn btn-secondary btn-sm ms-2">ปิดหน้าต่าง</button>
+        </div>
+        <div class="text-muted small">แสดง @Model.TotalBills.ToString("N0") บิล | ยอดรวม @Model.GrandTotalAmount.ToString("N2") บาท</div>
+    </div>
+
+    <div class="text-center mb-2">
+        <div class="fw-bold" style="font-size:15px;color:#0f766e;">บริษัท รอแยล-ดี (ไทยแลนด์) จำกัด</div>
+        <div class="fw-bold" style="font-size:13px;">รายงานสรุปคำสั่งซื้อ MT (แยกตามเลขที่บิล)</div>
+        <div style="font-size:10.5px;color:#475569;">
+            พิมพ์เมื่อ: @DateTime.Now.ToString("dd/MM/yyyy HH:mm", inv)
+            | จำนวนบิล: @Model.TotalBills.ToString("N0") บิล
+            | ยอดรวมสุทธิ: @Model.GrandTotalAmount.ToString("N2") บาท
+        </div>
+    </div>
+
+    <table class="a4-table">
+        <thead>
+            <tr>
+                <th style="width:9%;">เลขที่บิล</th>
+                <th style="width:9%;">วันที่</th>
+                <th style="width:11%;">เลขที่ PO</th>
+                <th style="width:20%;">ลูกค้า</th>
+                <th style="width:9%;">ผู้แทน</th>
+                <th style="width:20%;">รายการสินค้า</th>
+                <th style="width:7%;">จำนวน</th>
+                <th style="width:7%;">ราคา/หน่วย</th>
+                <th style="width:8%;">จำนวนเงิน</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var b in Model.Bills)
+            {
+                if (!b.Items.Any())
+                {
+                    <tr>
+                        <td class="text-center">@b.BillNo</td>
+                        <td class="text-center">@b.BillDate.ToString("dd/MM/yyyy", inv)</td>
+                        <td>@b.PoNumber</td>
+                        <td>@b.CustomerCode @b.CustomerName</td>
+                        <td>@b.SalesRep</td>
+                        <td>-</td>
+                        <td class="text-end">0</td>
+                        <td class="text-end">0.00</td>
+                        <td class="text-end fw-bold">@b.TotalAmount.ToString("N2")</td>
+                    </tr>
+                }
+                else
+                {
+                    foreach (var item in b.Items)
+                    {
+                        <tr>
+                            <td class="text-center">@b.BillNo</td>
+                            <td class="text-center">@b.BillDate.ToString("dd/MM/yyyy", inv)</td>
+                            <td>@b.PoNumber</td>
+                            <td>@b.CustomerCode @b.CustomerName</td>
+                            <td>@b.SalesRep</td>
+                            <td>@(string.IsNullOrEmpty(item.ProductCode) ? item.ProductName : $"[{item.ProductCode}] {item.ProductName}")</td>
+                            <td class="text-end">@item.Qty.ToString("N2") @item.Unit</td>
+                            <td class="text-end">@item.Price.ToString("N2")</td>
+                            <td class="text-end fw-bold">@item.Amount.ToString("N2")</td>
+                        </tr>
+                    }
+                }
+            }
+        </tbody>
+    </table>
+    <script>
+        window.addEventListener('load', function () {
+            setTimeout(function () { window.print(); }, 400);
+        });
+    </script>
+</body>
+</html>

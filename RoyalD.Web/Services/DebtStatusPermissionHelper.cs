@@ -243,6 +243,54 @@ namespace RoyalD.Web.Services
         }
 
         /// <summary>
+        /// ตรวจสอบสิทธิ์เข้าใช้งานเมนู สรุปคำสั่งซื้อ MT:
+        /// อนุญาตเฉพาะ MTRD, แอดมิน และผู้ใช้ที่ไม่ใช่ผู้แทนขาย/ไม่ใช่รหัส sale
+        /// </summary>
+        public static bool CanAccessOrderSummaryMt(System.Security.Claims.ClaimsPrincipal? user)
+        {
+            if (user?.Identity?.IsAuthenticated != true) return false;
+            var username = (user.Identity.Name ?? "").Trim();
+            if (username.Equals("MTRD", StringComparison.OrdinalIgnoreCase)) return true;
+            if (username.Equals("sale", StringComparison.OrdinalIgnoreCase)) return false;
+
+            var role = (user.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? user.FindFirst("Role")?.Value ?? "").Trim();
+            if (role.Equals("admin", StringComparison.OrdinalIgnoreCase)
+                || username.Equals("admin", StringComparison.OrdinalIgnoreCase)
+                || username.Equals("art", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            var pos = (user.FindFirst("Position")?.Value ?? "").Trim();
+            if (pos.Contains("ผู้แทน") || pos.Contains("พนักงานขาย") || pos.Equals("sale", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            return true;
+        }
+
+        /// <summary>
+        /// ตรวจสอบว่าผู้ใช้ไม่มีลายน้ำและสามารถ Export PDF/Excel ได้
+        /// </summary>
+        public static bool CanExportWithoutWatermark(AppUser? user)
+        {
+            if (user == null || !user.IsActive) return false;
+            var username = (user.Username ?? "").Trim();
+            if (username.Equals("sale", StringComparison.OrdinalIgnoreCase) || username.Equals("MTRD", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var role = (user.Role ?? "").Trim();
+            bool isMasterAdmin = role.Equals("admin", StringComparison.OrdinalIgnoreCase)
+                                 || username.Equals("admin", StringComparison.OrdinalIgnoreCase)
+                                 || username.Equals("art", StringComparison.OrdinalIgnoreCase);
+            if (isMasterAdmin) return true;
+
+            var pos = (user.Position ?? "").Trim();
+            bool isSalesRep = pos.Contains("ผู้แทน") || pos.Contains("พนักงานขาย") || pos.Equals("sale", StringComparison.OrdinalIgnoreCase);
+            if (isSalesRep) return false;
+
+            bool isManager = pos.Contains("ผู้จัดการ") || pos.Contains("manager", StringComparison.OrdinalIgnoreCase) || role.Equals("manager", StringComparison.OrdinalIgnoreCase);
+            return isManager || (user.CanDownload && user.CanScreenCapture);
+        }
+
+        /// <summary>
         /// ตรวจสอบว่าบิลนี้เป็นบิลที่ชำระเงินครบแล้วหรือไม่
         /// </summary>
         public static bool IsBillPaid(SalesBill? bill, OutstandingDebt? debt)

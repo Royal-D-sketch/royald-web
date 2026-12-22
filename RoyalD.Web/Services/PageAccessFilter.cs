@@ -72,7 +72,11 @@ namespace RoyalD.Web.Services
                 else if (controller == "customer") isAllowed = true;
                 else if (controller == "salesbill" && action == "ordersummary")
                 {
-                    isAllowed = username.Equals("MTRD", StringComparison.OrdinalIgnoreCase);
+                    isAllowed = DebtStatusPermissionHelper.CanAccessOrderSummaryMt(user);
+                }
+                else if (controller == "salesbill" && (action == "exportordersummaryexcel" || action == "exportordersummarypdf"))
+                {
+                    isAllowed = DebtStatusPermissionHelper.CanAccessOrderSummaryMt(user);
                 }
                 else if (controller == "salesbill" && allowedList.Contains("salesbill")) isAllowed = true;
                 else if (controller == "creditnote")

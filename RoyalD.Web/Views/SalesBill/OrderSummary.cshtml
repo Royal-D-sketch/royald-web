@@ -1,17 +1,32 @@
 @model RoyalD.Web.Models.OrderSummaryViewModel
 @using System.Globalization
 @{
-    ViewData["Title"] = "สรุปคำสั่งซื้อ (Order Summary)";
+    ViewData["Title"] = "สรุปคำสั่งซื้อ MT";
     var inv = CultureInfo.InvariantCulture;
+    bool canExport = ViewBag.CanExport == true;
 }
 
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <div>
         <h4 class="fw-bold mb-1" style="color:#0f766e;">
-            <i class="bi bi-cart-check-fill me-2"></i>สรุปคำสั่งซื้อ (แยกตามเลขที่บิล)
+            <i class="bi bi-cart-check-fill me-2"></i>สรุปคำสั่งซื้อ MT (แยกตามเลขที่บิล)
         </h4>
-        <div class="text-muted small">แสดงรายการสินค้า จำนวน ราคาต่อหน่วย และยอดเงินของแต่ละเลขที่บิล (เฉพาะรหัส MTRD)</div>
+        <div class="text-muted small">แสดงรายการสินค้า จำนวน ราคาต่อหน่วย และยอดเงินของแต่ละเลขที่บิล</div>
     </div>
+    @if (canExport)
+    {
+        <div class="d-flex gap-2">
+            <a href="@Url.Action("ExportOrderSummaryExcel", "SalesBill", new { search = Model.Search, poSearch = Model.PoSearch, productSearch = Model.ProductSearch, salesRep = Model.SalesRep, startDate = Model.StartDate?.ToString("yyyy-MM-dd", inv), endDate = Model.EndDate?.ToString("yyyy-MM-dd", inv) })"
+               class="btn btn-success btn-sm fw-bold">
+                <i class="bi bi-file-earmark-excel me-1"></i>Export Excel
+            </a>
+            <a href="@Url.Action("ExportOrderSummaryPdf", "SalesBill", new { search = Model.Search, poSearch = Model.PoSearch, productSearch = Model.ProductSearch, salesRep = Model.SalesRep, startDate = Model.StartDate?.ToString("yyyy-MM-dd", inv), endDate = Model.EndDate?.ToString("yyyy-MM-dd", inv) })"
+               target="_blank"
+               class="btn btn-danger btn-sm fw-bold">
+                <i class="bi bi-file-earmark-pdf me-1"></i>Export PDF (A4)
+            </a>
+        </div>
+    }
 </div>
 
 <!-- Filter Bar -->
@@ -32,13 +47,13 @@
             </div>
             <div class="col-md-2">
                 <label class="form-label small fw-bold text-secondary mb-1">ผู้แทนขาย</label>
-                <select name="salesRep" class="form-select form-select-sm">
-                    <option value="">-- ทั้งหมด --</option>
+                <input type="text" name="salesRep" list="salesRepOptions" value="@Model.SalesRep" class="form-control form-control-sm" placeholder="พิมพ์ชื่อผู้แทนขาย..." />
+                <datalist id="salesRepOptions">
                     @foreach (var rep in Model.AvailableSalesReps)
                     {
-                        <option value="@rep" selected="@(Model.SalesRep == rep)">@rep</option>
+                        <option value="@rep"></option>
                     }
-                </select>
+                </datalist>
             </div>
             <div class="col-md-1">
                 <label class="form-label small fw-bold text-secondary mb-1">วันที่เริ่ม</label>

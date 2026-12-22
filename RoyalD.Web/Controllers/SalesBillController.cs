@@ -828,25 +828,14 @@ namespace RoyalD.Web.Controllers
             return ($"ยังไม่ถึงกำหนด (เครดิต {b.Credit} วัน)", b.TotalAmount);
         }
 
-        [HttpGet]
-        public async Task<IActionResult> OrderSummary(
+        private async Task<(IQueryable<SalesBill> Query, AppUser? CurrentUser, List<string> AvailableReps)> BuildOrderSummaryQueryAsync(
             string? search,
             string? poSearch,
             string? productSearch,
             string? salesRep,
             DateTime? startDate,
-            DateTime? endDate,
-            int page = 1,
-            int pageSize = 30)
+            DateTime? endDate)
         {
-            if (!string.Equals(User.Identity?.Name, "MTRD", StringComparison.OrdinalIgnoreCase))
-            {
-                return Forbid();
-            }
-
-            if (page < 1) page = 1;
-            if (pageSize < 1 || pageSize > 100) pageSize = 30;
-
             while (startDate.HasValue && startDate.Value.Year > 2400) startDate = startDate.Value.AddYears(-543);
             while (endDate.HasValue && endDate.Value.Year > 2400) endDate = endDate.Value.AddYears(-543);
 
@@ -876,12 +865,18 @@ namespace RoyalD.Web.Controllers
             }
 
             var allDbReps = await SalesRepHelper.GetAllKnownSalesRepsAsync(_db, _cache);
-            var (filterReps, selectedRepForUi, _) = SalesRepHelper.ResolveFilter(
-                isRestricted, currentUser?.SalesRepCode, salesRep, allDbReps);
+            var (filterReps, _, _) = SalesRepHelper.ResolveFilter(
+                isRestricted, currentUser?.SalesRepCode, null, allDbReps);
 
             if (filterReps != null && filterReps.Count > 0)
             {
                 q = q.Where(b => filterReps.Contains(b.SalesRep));
+            }
+
+            if (!string.IsNullOrWhiteSpace(salesRep))
+            {
+                var repTerm = salesRep.Trim().ToLower();
+                q = q.Where(b => b.SalesRep.ToLower().Contains(repTerm));
             }
 
             if (!string.IsNullOrWhiteSpace(search))
@@ -912,6 +907,35 @@ namespace RoyalD.Web.Controllers
                     (i.ProductCode.Contains(prodTerm) || i.ProductName.Contains(prodTerm))));
             }
 
+            var availableReps = !string.IsNullOrEmpty(currentUser?.SalesRepCode) && isRestricted
+                ? currentUser.SalesRepCode.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(r => r.Trim()).ToList()
+                : allDbReps;
+
+            return (q, currentUser, availableReps);
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> OrderSummary(
+            string? search,
+            string? poSearch,
+            string? productSearch,
+            string? salesRep,
+            DateTime? startDate,
+            DateTime? endDate,
+            int page = 1,
+            int pageSize = 30)
+        {
+            if (!DebtStatusPermissionHelper.CanAccessOrderSummaryMt(User))
+            {
+                return Forbid();
+            }
+
+            if (page < 1) page = 1;
+            if (pageSize < 1 || pageSize > 100) pageSize = 30;
+
+            var (q, currentUser, availableReps) = await BuildOrderSummaryQueryAsync(
+                search, poSearch, productSearch, salesRep, startDate, endDate);
+
             var totalBills = await q.CountAsync();
             var grandTotal = totalBills > 0 ? await q.SumAsync(b => b.TotalAmount) : 0m;
 
@@ -932,16 +956,14 @@ namespace RoyalD.Web.Controllers
 
             var itemDict = items.GroupBy(i => i.BillNo).ToDictionary(g => g.Key, g => g.ToList());
 
-            var availableReps = !string.IsNullOrEmpty(currentUser?.SalesRepCode)
-                ? currentUser.SalesRepCode.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(r => r.Trim()).ToList()
-                : allDbReps;
+            ViewBag.CanExport = DebtStatusPermissionHelper.CanExportWithoutWatermark(currentUser);
 
             var vm = new OrderSummaryViewModel
             {
                 Search = search,
                 PoSearch = poSearch,
                 ProductSearch = productSearch,
-                SalesRep = selectedRepForUi,
+                SalesRep = salesRep,
                 StartDate = startDate,
                 EndDate = endDate,
                 Page = page,
@@ -963,6 +985,191 @@ namespace RoyalD.Web.Controllers
             };
 
             return View(vm);
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> ExportOrderSummaryExcel(
+            string? search,
+            string? poSearch,
+            string? productSearch,
+            string? salesRep,
+            DateTime? startDate,
+            DateTime? endDate)
+        {
+            if (!DebtStatusPermissionHelper.CanAccessOrderSummaryMt(User)) return Forbid();
+
+            var (q, currentUser, _) = await BuildOrderSummaryQueryAsync(
+                search, poSearch, productSearch, salesRep, startDate, endDate);
+            if (!DebtStatusPermissionHelper.CanExportWithoutWatermark(currentUser)) return Forbid();
+
+            var bills = await q
+                .OrderByDescending(b => b.BillDate)
+                .ThenByDescending(b => b.BillNo)
+                .Take(500)
+                .ToListAsync();
+
+            var billNos = bills.Select(b => b.BillNo).ToList();
+            var items = billNos.Count > 0
+                ? await _db.SalesBillItems.AsNoTracking()
+                    .Where(i => billNos.Contains(i.BillNo))
+                    .OrderBy(i => i.Id)
+                    .ToListAsync()
+                : new List<SalesBillItem>();
+            var itemDict = items.GroupBy(i => i.BillNo).ToDictionary(g => g.Key, g => g.ToList());
+
+            OfficeOpenXml.ExcelPackage.LicenseContext = OfficeOpenXml.LicenseContext.NonCommercial;
+            using var package = new OfficeOpenXml.ExcelPackage();
+            var sheet = package.Workbook.Worksheets.Add("สรุปคำสั่งซื้อ MT");
+
+            sheet.Cells[1, 1].Value = "สรุปคำสั่งซื้อ MT (แยกตามเลขที่บิล)";
+            sheet.Cells[1, 1, 1, 9].Merge = true;
+            sheet.Cells[1, 1].Style.Font.Bold = true;
+            sheet.Cells[1, 1].Style.Font.Size = 14;
+            sheet.Cells[1, 1].Style.HorizontalAlignment = OfficeOpenXml.Style.ExcelHorizontalAlignment.Center;
+
+            string[] headers = { "เลขที่บิล", "วันที่", "เลขที่ PO", "ลูกค้า", "ผู้แทน", "รายการสินค้า", "จำนวน", "ราคา/หน่วย", "จำนวนเงิน (บาท)" };
+            for (int c = 1; c <= headers.Length; c++)
+            {
+                sheet.Cells[2, c].Value = headers[c - 1];
+            }
+            using (var hdr = sheet.Cells[2, 1, 2, 9])
+            {
+                hdr.Style.Font.Bold = true;
+                hdr.Style.Fill.PatternType = OfficeOpenXml.Style.ExcelFillStyle.Solid;
+                hdr.Style.Fill.BackgroundColor.SetColor(System.Drawing.Color.FromArgb(15, 118, 110));
+                hdr.Style.Font.Color.SetColor(System.Drawing.Color.White);
+                hdr.Style.HorizontalAlignment = OfficeOpenXml.Style.ExcelHorizontalAlignment.Center;
+                hdr.Style.VerticalAlignment = OfficeOpenXml.Style.ExcelVerticalAlignment.Center;
+                hdr.Style.WrapText = true;
+            }
+
+            int row = 3;
+            foreach (var b in bills)
+            {
+                var billItems = itemDict.TryGetValue(b.BillNo, out var l) ? l : new List<SalesBillItem>();
+                if (billItems.Count == 0)
+                {
+                    sheet.Cells[row, 1].Value = b.BillNo;
+                    sheet.Cells[row, 2].Value = b.BillDate.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture);
+                    sheet.Cells[row, 3].Value = b.PoNumber;
+                    sheet.Cells[row, 4].Value = $"{b.CustomerCode} {b.CustomerName}".Trim();
+                    sheet.Cells[row, 5].Value = b.SalesRep;
+                    sheet.Cells[row, 6].Value = "-";
+                    sheet.Cells[row, 7].Value = 0;
+                    sheet.Cells[row, 8].Value = 0;
+                    sheet.Cells[row, 9].Value = b.TotalAmount;
+                    row++;
+                }
+                else
+                {
+                    foreach (var item in billItems)
+                    {
+                        sheet.Cells[row, 1].Value = b.BillNo;
+                        sheet.Cells[row, 2].Value = b.BillDate.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture);
+                        sheet.Cells[row, 3].Value = b.PoNumber;
+                        sheet.Cells[row, 4].Value = $"{b.CustomerCode} {b.CustomerName}".Trim();
+                        sheet.Cells[row, 5].Value = b.SalesRep;
+                        sheet.Cells[row, 6].Value = string.IsNullOrEmpty(item.ProductCode) ? item.ProductName : $"[{item.ProductCode}] {item.ProductName}";
+                        sheet.Cells[row, 7].Value = $"{item.Qty:N2} {item.Unit}".Trim();
+                        sheet.Cells[row, 8].Value = item.Price;
+                        sheet.Cells[row, 9].Value = item.Amount;
+                        row++;
+                    }
+                }
+            }
+
+            int lastDataRow = Math.Max(2, row - 1);
+            using (var tblRange = sheet.Cells[2, 1, lastDataRow, 9])
+            {
+                tblRange.Style.WrapText = true;
+                tblRange.Style.VerticalAlignment = OfficeOpenXml.Style.ExcelVerticalAlignment.Top;
+                tblRange.Style.Border.Top.Style = OfficeOpenXml.Style.ExcelBorderStyle.Thin;
+                tblRange.Style.Border.Bottom.Style = OfficeOpenXml.Style.ExcelBorderStyle.Thin;
+                tblRange.Style.Border.Left.Style = OfficeOpenXml.Style.ExcelBorderStyle.Thin;
+                tblRange.Style.Border.Right.Style = OfficeOpenXml.Style.ExcelBorderStyle.Thin;
+            }
+            if (lastDataRow >= 3)
+            {
+                sheet.Cells[3, 8, lastDataRow, 9].Style.Numberformat.Format = "#,##0.00";
+                sheet.Cells[3, 7, lastDataRow, 9].Style.HorizontalAlignment = OfficeOpenXml.Style.ExcelHorizontalAlignment.Right;
+            }
+
+            // A4 width-fitted columns with text wrap
+            sheet.Column(1).Width = 12;
+            sheet.Column(2).Width = 11;
+            sheet.Column(3).Width = 14;
+            sheet.Column(4).Width = 26;
+            sheet.Column(5).Width = 13;
+            sheet.Column(6).Width = 30;
+            sheet.Column(7).Width = 12;
+            sheet.Column(8).Width = 12;
+            sheet.Column(9).Width = 14;
+
+            sheet.PrinterSettings.PaperSize = OfficeOpenXml.ePaperSize.A4;
+            sheet.PrinterSettings.Orientation = OfficeOpenXml.eOrientation.Portrait;
+            sheet.PrinterSettings.FitToPage = true;
+            sheet.PrinterSettings.FitToWidth = 1;
+            sheet.PrinterSettings.FitToHeight = 0;
+
+            var bytes = package.GetAsByteArray();
+            return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"OrderSummaryMT_{DateTime.Now:yyyyMMddHHmmss}.xlsx");
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> ExportOrderSummaryPdf(
+            string? search,
+            string? poSearch,
+            string? productSearch,
+            string? salesRep,
+            DateTime? startDate,
+            DateTime? endDate)
+        {
+            if (!DebtStatusPermissionHelper.CanAccessOrderSummaryMt(User)) return Forbid();
+
+            var (q, currentUser, availableReps) = await BuildOrderSummaryQueryAsync(
+                search, poSearch, productSearch, salesRep, startDate, endDate);
+            if (!DebtStatusPermissionHelper.CanExportWithoutWatermark(currentUser)) return Forbid();
+
+            var bills = await q
+                .OrderByDescending(b => b.BillDate)
+                .ThenByDescending(b => b.BillNo)
+                .Take(300)
+                .ToListAsync();
+
+            var billNos = bills.Select(b => b.BillNo).ToList();
+            var items = billNos.Count > 0
+                ? await _db.SalesBillItems.AsNoTracking()
+                    .Where(i => billNos.Contains(i.BillNo))
+                    .OrderBy(i => i.Id)
+                    .ToListAsync()
+                : new List<SalesBillItem>();
+            var itemDict = items.GroupBy(i => i.BillNo).ToDictionary(g => g.Key, g => g.ToList());
+
+            var vm = new OrderSummaryViewModel
+            {
+                Search = search,
+                PoSearch = poSearch,
+                ProductSearch = productSearch,
+                SalesRep = salesRep,
+                StartDate = startDate,
+                EndDate = endDate,
+                TotalBills = bills.Count,
+                GrandTotalAmount = bills.Sum(b => b.TotalAmount),
+                AvailableSalesReps = availableReps,
+                Bills = bills.Select(b => new OrderSummaryBillGroup
+                {
+                    BillNo = b.BillNo,
+                    BillDate = b.BillDate,
+                    PoNumber = b.PoNumber,
+                    CustomerCode = b.CustomerCode,
+                    CustomerName = b.CustomerName,
+                    SalesRep = b.SalesRep,
+                    TotalAmount = b.TotalAmount,
+                    Items = itemDict.TryGetValue(b.BillNo, out var list) ? list : new List<SalesBillItem>()
+                }).ToList()
+            };
+
+            return View("PrintOrderSummaryPdf", vm);
         }
 
         private bool IsSalesRepUser()

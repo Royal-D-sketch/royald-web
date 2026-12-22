@@ -363,9 +363,9 @@
                        href="/SalesBill">
                         <i class="bi bi-receipt"></i> รายการบิลขาย
                     </a> }
-                    @if (string.Equals(User.Identity?.Name, "MTRD", StringComparison.OrdinalIgnoreCase)) { <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "SalesBill" && ViewContext.RouteData.Values["action"]?.ToString() == "OrderSummary" ? "active" : "")"
+                    @if (RoyalD.Web.Services.DebtStatusPermissionHelper.CanAccessOrderSummaryMt(User)) { <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "SalesBill" && ViewContext.RouteData.Values["action"]?.ToString() == "OrderSummary" ? "active" : "")"
                        href="/SalesBill/OrderSummary">
-                        <i class="bi bi-cart-check"></i> สรุปคำสั่งซื้อ
+                        <i class="bi bi-cart-check"></i> สรุปคำสั่งซื้อ MT
                     </a> }
                     @if (hasCustProd) { <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "SalesReport" && ViewContext.RouteData.Values["action"]?.ToString() == "CustomerProduct" ? "active" : "")"
                        href="/SalesReport/CustomerProduct">
