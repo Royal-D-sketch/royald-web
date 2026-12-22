@@ -1,5 +1,6 @@
 @model RoyalD.Web.Models.OrderSummaryViewModel
 @using System.Globalization
+@using RoyalD.Web.Services
 @{
     string menuTitle = (string)(ViewBag.MenuTitle ?? "สรุปคำสั่งซื้อ");
     ViewData["Title"] = menuTitle;
@@ -177,7 +178,11 @@ else
                                 </tr>
                             </thead>
                             <tbody>
-                                @{ int idx = 1; }
+                                @{
+                                    int idx = 1;
+                                    decimal itemSum = bill.Items.Sum(x => x.Amount);
+                                    var vatCalc = VatHelper.Calculate(bill.BillNo, bill.CustomerCode, bill.CustomerName, "", bill.TotalAmount, itemSum, bill.SalesRep, bill.Items);
+                                }
                                 @foreach (var item in bill.Items)
                                 {
                                     <tr>
@@ -186,11 +191,24 @@ else
                                         <td class="fw-medium">@item.ProductName</td>
                                         <td class="text-end">@item.Qty.ToString("N2") @item.Unit</td>
                                         <td class="text-end">@item.Price.ToString("N2")</td>
-                                        <td class="text-end text-danger">@(item.Discount > 0 ? item.Discount.ToString("N2") : "-")</td>
+                                        <td class="text-end text-muted">@(item.Discount > 0 && item.Amount > 0 ? item.Discount.ToString("N2") + "%" : "-")</td>
                                         <td class="text-end fw-bold">@item.Amount.ToString("N2")</td>
                                     </tr>
                                 }
                             </tbody>
+                            @if (vatCalc.DiscountAmount > 0)
+                            {
+                                <tfoot class="table-light">
+                                    <tr>
+                                        <td colspan="6" class="text-end text-muted small fw-semibold py-1">
+                                            รวมเป็นเงิน @itemSum.ToString("N2") บาท | ส่วนลดท้ายบิล:
+                                        </td>
+                                        <td class="text-end fw-bold text-danger py-1">
+                                            -@vatCalc.DiscountAmount.ToString("N2")
+                                        </td>
+                                    </tr>
+                                </tfoot>
+                            }
                         </table>
                     </div>
                 }
