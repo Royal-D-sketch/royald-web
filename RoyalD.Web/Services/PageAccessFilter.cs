@@ -97,7 +97,7 @@ namespace RoyalD.Web.Services
                 else if (controller == "salesbill" && allowedList.Contains("salesbill")) isAllowed = true;
                 else if (controller == "creditnote")
                 {
-                    if (allowedList.Contains("creditnote")) isAllowed = true;
+                    isAllowed = false;
                 }
                 else if (controller == "salesreport")
                 {
