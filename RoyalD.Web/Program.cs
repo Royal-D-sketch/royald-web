@@ -1272,7 +1272,9 @@ using (var scope = app.Services.CreateScope())
         if (mtrdUser != null)
         {
             mtrdUser.Position = "ธุรการ";
+            mtrdUser.CanDownload = false;
             mtrdUser.CanScreenCapture = false;
+            mtrdUser.SessionTimeoutMinutes = 10;
         }
         db.AuditLogs.Add(new AuditLog
         {

@@ -4,7 +4,7 @@
     ViewData["Title"] = "รายงานสรุปการซื้อสินค้าของลูกค้าแต่ละราย";
     bool isAdmin = User.IsInRole("admin");
     var canDownloadClaim = ViewContext.HttpContext.User.FindFirst("CanDownload")?.Value;
-    bool isSalesRepRole = User.HasClaim(c => c.Type == "Position" && (c.Value.Contains("ผู้แทน") || c.Value.Contains("พนักงานขาย"))) && !isAdmin;
+    bool isSalesRepRole = (User.HasClaim(c => c.Type == "Position" && (c.Value.Contains("ผู้แทน") || c.Value.Contains("พนักงานขาย") || c.Value.Contains("ธุรการ"))) || string.Equals(User.Identity?.Name, "MTRD", StringComparison.OrdinalIgnoreCase)) && !isAdmin;
     bool canDownload = (isAdmin || canDownloadClaim == "true") && !isSalesRepRole;
     var allowedPagesClaim = ViewContext.HttpContext.User.FindFirst("AllowedPages")?.Value ?? "";
     var allowedPagesList = allowedPagesClaim.Split(',', StringSplitOptions.RemoveEmptyEntries)

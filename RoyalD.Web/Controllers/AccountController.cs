@@ -230,7 +230,7 @@ namespace RoyalD.Web.Controllers
             bool isMasterAdmin = (user.Role != null && user.Role.Trim().Equals("admin", StringComparison.OrdinalIgnoreCase)) 
                                  || user.Username.Equals("admin", StringComparison.OrdinalIgnoreCase)
                                  || user.Username.Equals("ART", StringComparison.OrdinalIgnoreCase);
-            bool isSalesRep = !isMasterAdmin && (user.Position == "ผู้แทนขาย" || user.Position == "พนักงานขาย" || user.Position.Contains("ผู้แทน") || user.Position.Contains("พนักงานขาย"));
+            bool isSalesRep = !isMasterAdmin && (user.Position == "ผู้แทนขาย" || user.Position == "พนักงานขาย" || user.Position == "ธุรการ" || user.Position.Contains("ผู้แทน") || user.Position.Contains("พนักงานขาย") || user.Position.Contains("ธุรการ") || user.Username.Equals("MTRD", StringComparison.OrdinalIgnoreCase));
             string roleNormalized = isMasterAdmin ? "admin" : (user.Role?.Trim().ToLower() ?? "user");
 
             // บังคับใช้งานได้ทีละ 1 เครื่องสำหรับทุกบัญชี: ตรวจสอบว่ามีเครื่องเดิมใช้งานค้างอยู่หรือไม่
