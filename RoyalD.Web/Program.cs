@@ -1264,6 +1264,28 @@ using (var scope = app.Services.CreateScope())
         db.SaveChanges();
     }
 
+    // One-time migration: ปรับตำแหน่งคุณพลอยชมพู (MTRD) เป็น ธุรการ และบังคับมีลายน้ำ (CanScreenCapture = false)
+    const string mtrdMigrationMarker = "MIGRATION_20261224_MTRD_CLERK_WATERMARK";
+    if (!db.AuditLogs.Any(a => a.Action == mtrdMigrationMarker))
+    {
+        var mtrdUser = db.Users.FirstOrDefault(u => u.Username.ToLower() == "mtrd" || u.FullName.Contains("พลอยชมพู"));
+        if (mtrdUser != null)
+        {
+            mtrdUser.Position = "ธุรการ";
+            mtrdUser.CanScreenCapture = false;
+        }
+        db.AuditLogs.Add(new AuditLog
+        {
+            Username = "system",
+            Action = mtrdMigrationMarker,
+            Detail = mtrdUser != null
+                ? $"Updated {mtrdUser.Username} ({mtrdUser.FullName}) position to ธุรการ with watermark enforced"
+                : "No MTRD user found to update",
+            CreatedAt = DateTime.UtcNow
+        });
+        db.SaveChanges();
+    }
+
     // Auto import removed to maintain clean slate database
 
 
