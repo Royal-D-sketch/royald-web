@@ -152,8 +152,8 @@
         <form method="get" id="searchForm" class="row g-2 align-items-end">
             <input type="hidden" name="pageSize" value="@(ViewBag.PageSize ?? 100)" />
             <div class="col-md-2">
-                <label class="form-label small fw-bold text-primary mb-1">🔢 รหัสลูกค้า</label>
-                <input type="text" name="searchCustomerCode" class="form-control form-control-sm" placeholder="เช่น 192738" value="@Model.SearchCustomerCode" />
+                <label class="form-label small fw-bold text-primary mb-1">🔢 รหัสลูกค้า (ใส่ได้หลายรหัส)</label>
+                <input type="text" name="searchCustomerCode" class="form-control form-control-sm" placeholder="เช่น 192738, 192739" title="สามารถกรอกหลายรหัสพร้อมกันได้ โดยคั่นด้วยเครื่องหมายจุลภาค (,) หรือเว้นวรรค" value="@Model.SearchCustomerCode" />
             </div>
             <div class="col-md-3 position-relative">
                 <label class="form-label small fw-bold text-primary mb-1">👤 ชื่อลูกค้า (พิมพ์เพื่อค้นหา)</label>

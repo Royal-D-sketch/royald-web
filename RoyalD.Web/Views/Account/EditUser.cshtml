@@ -205,6 +205,18 @@
                         <div class="col-md-3">
                             <div class="p-3 perm-card">
                                 <div class="form-check">
+                                    <input class="form-check-input page-check" type="checkbox" name="pages" value="OrderSummary" id="p_ordersum"
+                                           checked="@(Model.Role == "admin" || userPages.Contains("ordersummary"))">
+                                    <label class="form-check-label fw-bold" for="p_ordersum">
+                                        <i class="bi bi-cart-check text-success me-1"></i> สรุปคำสั่งซื้อ
+                                    </label>
+                                </div>
+                                <small class="text-muted d-block ms-4" style="font-size:0.78rem;">สรุปคำสั่งซื้อ / สรุปคำสั่งซื้อ MT</small>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="p-3 perm-card">
+                                <div class="form-check">
                                     <input class="form-check-input page-check" type="checkbox" name="pages" value="Debtor" id="p_debt"
                                            checked="@(Model.Role == "admin" || userPages.Contains("debtor"))">
                                     <label class="form-check-label fw-bold" for="p_debt">

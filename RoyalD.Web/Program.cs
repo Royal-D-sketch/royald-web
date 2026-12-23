@@ -633,6 +633,10 @@ using (var scope = app.Services.CreateScope())
 
         AddColumnIfMissing("Users", "CanScreenCapture", "INTEGER NOT NULL DEFAULT 0");
 
+        AddColumnIfMissing("Users", "MustChangePassword", "INTEGER NOT NULL DEFAULT 0");
+
+        AddColumnIfMissing("Users", "PasswordChangedAt", "TEXT NULL");
+
         AddColumnIfMissing("SalesBills", "PoNumber", "TEXT NOT NULL DEFAULT ''");
 
         AddColumnIfMissing("Customers", "SalesRep", "TEXT NOT NULL DEFAULT ''");
@@ -888,6 +892,10 @@ using (var scope = app.Services.CreateScope())
                 @"ALTER TABLE ""Users"" ADD COLUMN IF NOT EXISTS ""CanDeleteDebtor"" boolean DEFAULT false",
 
                 @"ALTER TABLE ""Users"" ADD COLUMN IF NOT EXISTS ""PlainPassword"" varchar(100)",
+
+                @"ALTER TABLE ""Users"" ADD COLUMN IF NOT EXISTS ""MustChangePassword"" boolean DEFAULT false",
+
+                @"ALTER TABLE ""Users"" ADD COLUMN IF NOT EXISTS ""PasswordChangedAt"" timestamp with time zone NULL",
 
                 @"ALTER TABLE ""Users"" ALTER COLUMN ""Position"" TYPE varchar(100)",
 
@@ -1212,6 +1220,49 @@ using (var scope = app.Services.CreateScope())
     }
 
 
+
+    // บังคับเปลี่ยนรหัสผ่านครั้งแรก (นับจาก 24/12/2026 00:00 น.) เฉพาะ MT, MT1-MT5 ที่ยังไม่เคยเปลี่ยนรหัส
+    var mtForceUsers = db.Users
+        .Where(u => u.PasswordChangedAt == null && !u.MustChangePassword)
+        .ToList()
+        .Where(u => DebtStatusPermissionHelper.IsFirstLoginPasswordChangeTarget(u.Username))
+        .ToList();
+    if (mtForceUsers.Count > 0)
+    {
+        foreach (var mu in mtForceUsers)
+        {
+            mu.MustChangePassword = true;
+        }
+        db.SaveChanges();
+    }
+
+    // One-time migration: เปิดสิทธิ์เมนู OrderSummary และ CustomerPurchaseSummary ให้ผู้ใช้เดิมทุกคน
+    const string menuMigrationMarker = "MIGRATION_20261224_ORDER_AND_CUST_SUMMARY";
+    if (!db.AuditLogs.Any(a => a.Action == menuMigrationMarker))
+    {
+        var allUsers = db.Users.ToList();
+        foreach (var u in allUsers)
+        {
+            var pages = (u.AllowedPages ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(p => p.Trim())
+                .Where(p => !string.IsNullOrEmpty(p))
+                .ToList();
+            if (!pages.Any(p => p.Equals("OrderSummary", StringComparison.OrdinalIgnoreCase)))
+                pages.Add("OrderSummary");
+            if (!pages.Any(p => p.Equals("CustomerPurchaseSummary", StringComparison.OrdinalIgnoreCase)))
+                pages.Add("CustomerPurchaseSummary");
+            u.AllowedPages = string.Join(",", pages);
+        }
+        db.AuditLogs.Add(new AuditLog
+        {
+            Username = "system",
+            Action = menuMigrationMarker,
+            Detail = $"Backfilled OrderSummary and CustomerPurchaseSummary for {allUsers.Count} existing users",
+            CreatedAt = DateTime.UtcNow
+        });
+        db.SaveChanges();
+    }
 
     // Auto import removed to maintain clean slate database
 

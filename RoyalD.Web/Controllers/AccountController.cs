@@ -345,6 +345,12 @@ namespace RoyalD.Web.Controllers
             }
             await _db.SaveChangesAsync();
 
+            _cache.Remove($"must_change_pwd_{user.Username.ToLower()}");
+            if (DebtStatusPermissionHelper.ShouldEnforcePasswordChange(user))
+            {
+                return RedirectToAction("ChangePassword", "Account");
+            }
+
             _logger.LogInformation($"User {username} logged in.");
             if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl) 
                 && !returnUrl.Contains("AccessDenied", StringComparison.OrdinalIgnoreCase) 
@@ -626,7 +632,7 @@ namespace RoyalD.Web.Controllers
             ViewBag.Permission = permission;
             ViewBag.AllPositions = allPositions;
             ViewBag.AllRegions = allRegions;
-            ViewBag.CanViewPasswords = true;
+            ViewBag.CanViewPasswords = DebtStatusPermissionHelper.CanViewUserPasswords(User);
 
             var userList = await q.OrderBy(u => u.Username).ToListAsync();
             return View(userList);
@@ -754,7 +760,7 @@ namespace RoyalD.Web.Controllers
             }
             var user = await _db.Users.FindAsync(id);
             if (user == null) return NotFound();
-            ViewBag.CanViewPasswords = true;
+            ViewBag.CanViewPasswords = DebtStatusPermissionHelper.CanViewUserPasswords(User);
             await LoadLocationDataAsync();
             return View(user);
         }
@@ -827,6 +833,7 @@ namespace RoyalD.Web.Controllers
                 CreatedAt = DateTime.UtcNow
             });
             await _db.SaveChangesAsync();
+            _cache.Remove($"user_perm_{user.Username}");
             TempData["Success"] = $"แก้ไขข้อมูลและสิทธิ์ผู้ใช้ '{user.Username}' สำเร็จ";
             return RedirectToAction("Users");
         }
@@ -938,6 +945,97 @@ namespace RoyalD.Web.Controllers
             string errMsg = "รหัสผ่านไม่ถูกต้อง หรือท่านไม่มีสิทธิ์ในการดำเนินการนี้";
 
             return Json(new { success = false, message = errMsg });
+        }
+
+        [HttpGet, Authorize]
+        public async Task<IActionResult> ChangePassword()
+        {
+            var username = User.Identity?.Name ?? "";
+            var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Username.ToLower() == username.ToLower());
+            if (user == null) return RedirectToAction("Login");
+
+            ViewBag.IsForced = DebtStatusPermissionHelper.ShouldEnforcePasswordChange(user);
+            ViewBag.FullName = user.FullName;
+            ViewBag.Username = user.Username;
+            return View();
+        }
+
+        [HttpPost, Authorize, ValidateAntiForgeryToken]
+        public async Task<IActionResult> ChangePassword(string? oldPassword, string? newPassword, string? confirmPassword)
+        {
+            var username = User.Identity?.Name ?? "";
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Username.ToLower() == username.ToLower());
+            if (user == null) return RedirectToAction("Login");
+
+            ViewBag.IsForced = DebtStatusPermissionHelper.ShouldEnforcePasswordChange(user);
+            ViewBag.FullName = user.FullName;
+            ViewBag.Username = user.Username;
+
+            if (string.IsNullOrEmpty(oldPassword) || string.IsNullOrEmpty(newPassword) || string.IsNullOrEmpty(confirmPassword))
+            {
+                ViewBag.Error = "กรุณากรอกข้อมูลให้ครบทุกช่อง";
+                return View();
+            }
+
+            if (!BCrypt.Net.BCrypt.Verify(oldPassword, user.PasswordHash))
+            {
+                ViewBag.Error = "รหัสผ่านเดิมไม่ถูกต้อง";
+                return View();
+            }
+
+            if (newPassword != confirmPassword)
+            {
+                ViewBag.Error = "รหัสผ่านใหม่และยืนยันรหัสผ่านใหม่ไม่ตรงกัน";
+                return View();
+            }
+
+            if (newPassword.Any(char.IsWhiteSpace))
+            {
+                ViewBag.Error = "รหัสผ่านใหม่ต้องไม่มีช่องว่าง";
+                return View();
+            }
+
+            bool hasLength = newPassword.Length >= 8;
+            bool hasUpper = System.Text.RegularExpressions.Regex.IsMatch(newPassword, "[A-Z]");
+            bool hasLower = System.Text.RegularExpressions.Regex.IsMatch(newPassword, "[a-z]");
+            bool hasDigit = System.Text.RegularExpressions.Regex.IsMatch(newPassword, "[0-9]");
+            bool hasSpecial = System.Text.RegularExpressions.Regex.IsMatch(newPassword, "[^a-zA-Z0-9\\s]");
+
+            if (!hasLength || !hasUpper || !hasLower || !hasDigit || !hasSpecial)
+            {
+                ViewBag.Error = "รหัสผ่านใหม่ยังไม่ตรงตามเงื่อนไขความปลอดภัย (อย่างน้อย 8 ตัวอักษร, มีพิมพ์ใหญ่ A-Z, พิมพ์เล็ก a-z, ตัวเลข 0-9 และอักขระพิเศษ)";
+                return View();
+            }
+
+            if (BCrypt.Net.BCrypt.Verify(newPassword, user.PasswordHash))
+            {
+                ViewBag.Error = "รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเดิม";
+                return View();
+            }
+
+            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword);
+            user.PlainPassword = newPassword;
+            user.MustChangePassword = false;
+            user.PasswordChangedAt = DateTime.UtcNow;
+
+            _db.AuditLogs.Add(new AuditLog
+            {
+                UserId = user.Id,
+                Username = user.Username,
+                Action = "CHANGE_PASSWORD",
+                Detail = $"User '{user.Username}' ({user.FullName}) changed their password",
+                IPAddress = GetRealIpAddress(),
+                CreatedAt = DateTime.UtcNow
+            });
+
+            await _db.SaveChangesAsync();
+            _cache.Remove($"must_change_pwd_{user.Username.ToLower()}");
+
+            TempData["Success"] = "เปลี่ยนรหัสผ่านสำเร็จแล้ว สามารถเข้าใช้งานระบบได้ตามปกติ";
+            var allowedPages = (user.AllowedPages ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim().ToLower());
+            if (user.Role == "admin" || allowedPages.Contains("dashboard"))
+                return RedirectToAction("Index", "Dashboard");
+            return RedirectToAction("Index", "SalesBill");
         }
 
         [HttpGet, AllowAnonymous]

@@ -1749,7 +1749,8 @@ namespace RoyalD.Web.Services
             string? province = null,
             string? userAllowedRegion = null,
             string? userAllowedProvinces = null,
-            bool isRestricted = false)
+            bool isRestricted = false,
+            string? userAllowedDistricts = null)
         {
             var areaScope = RegionHelper.ResolveAreaFilter(isRestricted, userAllowedRegion, userAllowedProvinces, region, province);
 
@@ -1785,21 +1786,28 @@ namespace RoyalD.Web.Services
             // Apply area filter
             itemQuery = RegionHelper.ApplySalesBillItemAreaFilter(itemQuery, areaScope);
 
-            bool isRestrictedRep = !string.IsNullOrWhiteSpace(userSalesRepCode) || !string.IsNullOrWhiteSpace(userFullName);
+            if (isRestricted && !string.IsNullOrEmpty(userAllowedDistricts))
+            {
+                var rawDist = userAllowedDistricts.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(d => d.Trim());
+                var allowedDistList = RegionHelper.ExpandDistrictVariants(rawDist);
+                if (allowedDistList != null && allowedDistList.Count > 0)
+                {
+                    itemQuery = itemQuery.Where(i => allowedDistList.Contains(i.SalesBill.District));
+                }
+            }
+
+            bool isRestrictedRep = isRestricted && !string.IsNullOrWhiteSpace(userSalesRepCode);
             var (filterReps, selectedRepForUi, _) = SalesRepHelper.ResolveFilter(
                 isRestrictedRep, userSalesRepCode, selectedRep, allDbReps);
 
-            var assignedReps = isRestrictedRep && !string.IsNullOrWhiteSpace(userSalesRepCode)
-                ? SalesRepHelper.GetAssignedSalesReps(userSalesRepCode, allDbReps)
+            var assignedReps = isRestrictedRep
+                ? SalesRepHelper.GetAssignedSalesReps(userSalesRepCode!, allDbReps)
                 : allDbReps;
 
             vm.SalesReps = assignedReps;
             vm.SelectedSalesRep = selectedRepForUi ?? "";
 
-            if (filterReps != null && filterReps.Count > 0)
-            {
-                itemQuery = itemQuery.Where(i => filterReps.Contains(i.SalesBill.SalesRep));
-            }
+            itemQuery = ModernTradeScopeHelper.ApplySalesBillItemScope(itemQuery, username, filterReps);
 
             if (startDate.HasValue)
             {
@@ -1833,8 +1841,41 @@ namespace RoyalD.Web.Services
             // Apply new search filters
             if (!string.IsNullOrWhiteSpace(searchCustomerCode))
             {
-                var code = searchCustomerCode.Trim();
-                itemQuery = itemQuery.Where(i => EF.Functions.ILike(i.SalesBill.CustomerCode ?? "", "%" + code + "%"));
+                var codes = searchCustomerCode
+                    .Split(new[] { ',', ';', ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                if (codes.Count == 1)
+                {
+                    var code = codes[0];
+                    itemQuery = itemQuery.Where(i => EF.Functions.ILike(i.SalesBill.CustomerCode ?? "", "%" + code + "%"));
+                }
+                else if (codes.Count > 1)
+                {
+                    var param = System.Linq.Expressions.Expression.Parameter(typeof(SalesBillItem), "i");
+                    var salesBillProp = System.Linq.Expressions.Expression.Property(param, nameof(SalesBillItem.SalesBill));
+                    var custCodeProp = System.Linq.Expressions.Expression.Property(salesBillProp, nameof(SalesBill.CustomerCode));
+                    var coalesced = System.Linq.Expressions.Expression.Coalesce(custCodeProp, System.Linq.Expressions.Expression.Constant(""));
+                    var efFunctions = System.Linq.Expressions.Expression.Constant(EF.Functions);
+                    var ilikeMethod = typeof(NpgsqlDbFunctionsExtensions).GetMethod(
+                        nameof(NpgsqlDbFunctionsExtensions.ILike),
+                        new[] { typeof(DbFunctions), typeof(string), typeof(string) });
+
+                    System.Linq.Expressions.Expression? body = null;
+                    foreach (var c in codes)
+                    {
+                        var call = ilikeMethod != null
+                            ? System.Linq.Expressions.Expression.Call(ilikeMethod, efFunctions, coalesced, System.Linq.Expressions.Expression.Constant("%" + c + "%"))
+                            : System.Linq.Expressions.Expression.Call(coalesced, typeof(string).GetMethod(nameof(string.Contains), new[] { typeof(string) })!, System.Linq.Expressions.Expression.Constant(c));
+                        body = body == null ? call : System.Linq.Expressions.Expression.OrElse(body, call);
+                    }
+                    if (body != null)
+                    {
+                        var lambda = System.Linq.Expressions.Expression.Lambda<Func<SalesBillItem, bool>>(body, param);
+                        itemQuery = itemQuery.Where(lambda);
+                    }
+                }
             }
             if (!string.IsNullOrWhiteSpace(searchCustomerName))
             {

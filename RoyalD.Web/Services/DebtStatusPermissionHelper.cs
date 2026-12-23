@@ -243,36 +243,108 @@ namespace RoyalD.Web.Services
         }
 
         /// <summary>
-        /// ตรวจสอบสิทธิ์เข้าใช้งานเมนู สรุปคำสั่งซื้อ MT:
-        /// อนุญาตเฉพาะ MTRD, แอดมิน และผู้ใช้ที่ไม่ใช่ผู้แทนขาย/ไม่ใช่รหัส sale
+        /// ตรวจสอบสิทธิ์เข้าใช้งานหน้าสรุปคำสั่งซื้อ:
+        /// แอดมินเข้าได้เสมอ ส่วนผู้ใช้อื่นต้องมีสิทธิ์ "OrderSummary" ใน AllowedPages
         /// </summary>
         public static bool CanAccessOrderSummaryMt(System.Security.Claims.ClaimsPrincipal? user)
         {
             if (user?.Identity?.IsAuthenticated != true) return false;
-            var username = (user.Identity.Name ?? "").Trim();
-            if (username.Equals("MTRD", StringComparison.OrdinalIgnoreCase)) return true;
-            if (username.Equals("sale", StringComparison.OrdinalIgnoreCase)) return false;
-
-            var role = (user.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? user.FindFirst("Role")?.Value ?? "").Trim();
-            if (role.Equals("admin", StringComparison.OrdinalIgnoreCase)
+            var username = (user.Identity?.Name ?? "").Trim();
+            var role = user.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "";
+            if (user.IsInRole("admin") || user.IsInRole("Admin")
+                || role.Equals("admin", StringComparison.OrdinalIgnoreCase)
                 || username.Equals("admin", StringComparison.OrdinalIgnoreCase)
-                || username.Equals("art", StringComparison.OrdinalIgnoreCase))
+                || username.Equals("ART", StringComparison.OrdinalIgnoreCase))
+            {
                 return true;
+            }
 
-            var pos = (user.FindFirst("Position")?.Value ?? "").Trim();
-            if (pos.Contains("ผู้แทน") || pos.Contains("พนักงานขาย") || pos.Equals("sale", StringComparison.OrdinalIgnoreCase))
-                return false;
-
-            return true;
+            var allowedPages = user.FindFirst("AllowedPages")?.Value ?? "";
+            return allowedPages
+                .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Any(p => p.Trim().Equals("OrderSummary", StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
-        /// ชื่อเมนูสรุปคำสั่งซื้อ: MTRD ใช้ "สรุปคำสั่งซื้อ MT", รหัสอื่นใช้ "สรุปคำสั่งซื้อ"
+        /// สิทธิ์ดูรหัสผ่านในหน้าจัดการผู้ใช้งาน: เฉพาะ admin, ART, คุณปภาวดี, คุณธัญชนก, คุณกุลยา (Kullaya)
+        /// </summary>
+        public static bool CanViewUserPasswords(System.Security.Claims.ClaimsPrincipal? principal)
+        {
+            if (principal?.Identity?.IsAuthenticated != true) return false;
+            var username = principal.Identity?.Name ?? "";
+            var role = principal.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "";
+            var fullName = principal.FindFirst("FullName")?.Value ?? "";
+
+            if (role.Equals("admin", StringComparison.OrdinalIgnoreCase)
+                || username.Equals("admin", StringComparison.OrdinalIgnoreCase)
+                || username.Equals("ART", StringComparison.OrdinalIgnoreCase)
+                || fullName.Contains("ปภาวดี"))
+                return true;
+
+            if (fullName.Contains("ธัญชนก"))
+                return true;
+
+            if (username.Equals("Kullaya", StringComparison.OrdinalIgnoreCase) || fullName.Contains("กุลยา"))
+                return true;
+
+            return false;
+        }
+
+        public static readonly DateTime FirstLoginPasswordChangeCutoffUtc = new DateTime(2026, 12, 23, 17, 0, 0, DateTimeKind.Utc); // 2026-12-24 00:00:00 +07:00
+
+        public static bool IsFirstLoginPasswordChangeTarget(string? username)
+        {
+            var u = (username ?? "").Trim().ToUpperInvariant();
+            return u == "MT" || u == "MT1" || u == "MT2" || u == "MT3" || u == "MT4" || u == "MT5";
+        }
+
+        public static bool ShouldEnforcePasswordChange(Models.AppUser? user)
+        {
+            if (user == null || !user.MustChangePassword) return false;
+            return DateTime.UtcNow >= FirstLoginPasswordChangeCutoffUtc;
+        }
+
+        /// <summary>
+        /// ตรวจสอบว่าเป็นรหัสผู้ใช้ทีมโมเดิร์นเทรด (เช่น MT, MT1-MT5, MTRD) หรือไม่
+        /// </summary>
+        public static bool IsModernTradeUsername(string? username)
+        {
+            var u = (username ?? "").Trim();
+            if (string.IsNullOrEmpty(u)) return false;
+            if (u.Equals("MTRD", StringComparison.OrdinalIgnoreCase) || u.Equals("MT", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (u.StartsWith("MT", StringComparison.OrdinalIgnoreCase) && u.Length > 2 && u.Skip(2).All(char.IsDigit))
+                return true;
+            return false;
+        }
+
+        /// <summary>
+        /// ตรวจสอบว่าเป็นผู้ใช้งานโมเดิร์นเทรดหรือไม่ (ดูจากรหัสผู้ใช้ ตำแหน่ง หรือชื่อ)
+        /// </summary>
+        public static bool IsModernTradeUser(System.Security.Claims.ClaimsPrincipal? user)
+        {
+            if (user?.Identity?.IsAuthenticated != true) return false;
+            if (IsModernTradeUsername(user.Identity.Name)) return true;
+
+            var pos = (user.FindFirst("Position")?.Value ?? "").Trim();
+            if (pos.Contains("โมเดิร์นเทรด")
+                || pos.Contains("Modern Trade", StringComparison.OrdinalIgnoreCase)
+                || pos.Contains("ModernTrade", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            var fullName = (user.FindFirst("FullName")?.Value ?? "").Trim();
+            if (fullName.Contains("โมเดิร์นเทรด"))
+                return true;
+
+            return false;
+        }
+
+        /// <summary>
+        /// ชื่อเมนูสรุปคำสั่งซื้อ: กลุ่มโมเดิร์นเทรดใช้ "สรุปคำสั่งซื้อ MT", รหัสอื่นใช้ "สรุปคำสั่งซื้อ"
         /// </summary>
         public static string GetOrderSummaryMenuTitle(System.Security.Claims.ClaimsPrincipal? user)
         {
-            var username = (user?.Identity?.Name ?? "").Trim();
-            return username.Equals("MTRD", StringComparison.OrdinalIgnoreCase)
+            return IsModernTradeUser(user)
                 ? "สรุปคำสั่งซื้อ MT"
                 : "สรุปคำสั่งซื้อ";
         }

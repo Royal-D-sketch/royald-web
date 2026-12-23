@@ -22,15 +22,33 @@ namespace RoyalD.Web.Services
             var user = context.HttpContext.User;
             if (user.Identity?.IsAuthenticated == true)
             {
+                var controller = context.RouteData.Values["controller"]?.ToString()?.ToLower() ?? "";
+                var action = context.RouteData.Values["action"]?.ToString()?.ToLower() ?? "";
+                var authUsername = user.Identity.Name ?? "";
+
+                // บังคับเปลี่ยนรหัสผ่านครั้งแรกสำหรับ MT, MT1-MT5 (ตั้งแต่ 24/12/2026 00:00 น.)
+                if (controller != "account" && DebtStatusPermissionHelper.IsFirstLoginPasswordChangeTarget(authUsername))
+                {
+                    bool mustChangePwd = await _cache.GetOrCreateAsync($"must_change_pwd_{authUsername.ToLower()}", async entry =>
+                    {
+                        entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5);
+                        var dbUser = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Username.ToLower() == authUsername.ToLower());
+                        return DebtStatusPermissionHelper.ShouldEnforcePasswordChange(dbUser);
+                    });
+
+                    if (mustChangePwd)
+                    {
+                        context.Result = new RedirectToActionResult("ChangePassword", "Account", null);
+                        return;
+                    }
+                }
+
                 if (user.IsInRole("admin") || user.IsInRole("Admin") || (user.Identity?.Name?.ToLower() == "admin") || (user.Identity?.Name?.ToLower() == "art") || ((user.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "").ToLower() == "admin"))
                 {
                     await TrackMenuVisitAsync(context, user);
                     await next();
                     return;
                 }
-
-                var controller = context.RouteData.Values["controller"]?.ToString()?.ToLower() ?? "";
-                var action = context.RouteData.Values["action"]?.ToString()?.ToLower() ?? "";
 
                 // ข้าม Account controller (Login, Logout, AccessDenied, ForceLogout) และ Home
                 if (controller == "account" || controller == "home")
@@ -72,13 +90,9 @@ namespace RoyalD.Web.Services
                 bool isAllowed = false;
                 if (controller == "dashboard" && allowedList.Contains("dashboard")) isAllowed = true;
                 else if (controller == "customer") isAllowed = true;
-                else if (controller == "salesbill" && action == "ordersummary")
+                else if (controller == "salesbill" && (action == "ordersummary" || action == "exportordersummaryexcel" || action == "exportordersummarypdf"))
                 {
-                    isAllowed = DebtStatusPermissionHelper.CanAccessOrderSummaryMt(user);
-                }
-                else if (controller == "salesbill" && (action == "exportordersummaryexcel" || action == "exportordersummarypdf"))
-                {
-                    isAllowed = DebtStatusPermissionHelper.CanAccessOrderSummaryMt(user);
+                    isAllowed = allowedList.Contains("ordersummary");
                 }
                 else if (controller == "salesbill" && allowedList.Contains("salesbill")) isAllowed = true;
                 else if (controller == "creditnote")

@@ -38,7 +38,7 @@ namespace RoyalD.Web.Models
         public string AllowedDistricts { get; set; } = string.Empty; // เขต/อำเภอที่รับผิดชอบ (คั่นด้วย comma)
 
         [MaxLength(1000)]
-        public string AllowedPages { get; set; } = "Dashboard,SalesBill,Debtor,DebtorHistory,SalesReport,WaitingGoods,PaymentDetails"; // สิทธิ์เข้าดูหน้าจอ (คั่นด้วย comma)
+        public string AllowedPages { get; set; } = "Dashboard,SalesBill,OrderSummary,Debtor,DebtorHistory,SalesReport,CustomerPurchaseSummary,WaitingGoods,PaymentDetails"; // สิทธิ์เข้าดูหน้าจอ (คั่นด้วย comma)
 
         public bool CanViewPaymentDetails { get; set; } = true; // สิทธิ์ดูรายละเอียดการรับชำระเงิน
         public bool CanChangeDebtStatus { get; set; } = false; // สิทธิ์เปลี่ยนสถานะหนี้รายการอื่นๆ (บิลค้างชำระทั่วไป)
@@ -70,6 +70,8 @@ namespace RoyalD.Web.Models
         public int? SessionTimeoutMinutes { get; set; } = 15;
         
         public bool IsActive { get; set; } = true;
+        public bool MustChangePassword { get; set; } = false;
+        public DateTime? PasswordChangedAt { get; set; }
         
         public DateTime CreatedAt { get; set; } = DateTime.Now;
         public DateTime? LastLoginAt { get; set; }

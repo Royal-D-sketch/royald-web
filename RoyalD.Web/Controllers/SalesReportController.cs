@@ -29,9 +29,9 @@ namespace RoyalD.Web.Controllers
         public static string BuildCustomerPurchaseSummaryCacheKey(
             string? salesRep, DateTime? startDate, DateTime? endDate, int? credit, string? month,
             string? userRepCode, string? username, string? searchCustomerCode, string? searchCustomerName,
-            string? searchProductCode, string? region, string? province, string? userAllowedRegion, string? userAllowedProvinces)
+            string? searchProductCode, string? region, string? province, string? userAllowedRegion, string? userAllowedProvinces, string? userAllowedDistricts = null)
         {
-            return $"cust_purch_{salesRep}_{startDate:yyyyMMdd}_{endDate:yyyyMMdd}_{credit}_{month}_{userRepCode}_{username}_{searchCustomerCode}_{searchCustomerName}_{searchProductCode}_{region}_{province}_{userAllowedRegion}_{userAllowedProvinces}";
+            return $"cust_purch_{salesRep}_{startDate:yyyyMMdd}_{endDate:yyyyMMdd}_{credit}_{month}_{userRepCode}_{username}_{searchCustomerCode}_{searchCustomerName}_{searchProductCode}_{region}_{province}_{userAllowedRegion}_{userAllowedProvinces}_{userAllowedDistricts}";
         }
 
         public static string BuildCustomerProductCacheKey(
@@ -368,30 +368,23 @@ namespace RoyalD.Web.Controllers
             var currentUser = await UserCacheHelper.GetCurrentUserAsync(_svc.Db, _cache, User.Identity?.Name);
             bool isAdmin = User.IsInRole("admin") || (User.Identity?.Name?.ToLower() == "admin") || (User.Identity?.Name?.ToLower() == "art");
             bool isRestricted = !isAdmin;
-            var pos = User.FindFirst("Position")?.Value ?? "";
-            bool isSalesRepRole = !isAdmin && (pos == "ผู้แทนขาย" || pos == "พนักงานขาย" || pos.Contains("ผู้แทน") || pos.Contains("พนักงานขาย") || pos.Equals("sale", StringComparison.OrdinalIgnoreCase) || pos.Equals("Supervisor", StringComparison.OrdinalIgnoreCase));
 
-            string? userRepCode = null;
-            string? userFullName = null;
-            string? username = null;
-            if (isSalesRepRole)
-            {
-                userRepCode = currentUser?.SalesRepCode ?? User.FindFirst("SalesRepCode")?.Value;
-                userFullName = currentUser?.FullName ?? User.FindFirst("FullName")?.Value;
-                username = User.Identity?.Name;
-            }
+            string? userRepCode = isRestricted ? (currentUser?.SalesRepCode ?? User.FindFirst("SalesRepCode")?.Value) : null;
+            string? userFullName = isRestricted ? (currentUser?.FullName ?? User.FindFirst("FullName")?.Value ?? User.Identity?.Name) : null;
+            string? username = isRestricted ? User.Identity?.Name : null;
 
             string? userAllowedRegion = isRestricted && !string.IsNullOrEmpty(currentUser?.AllowedRegion) ? currentUser.AllowedRegion : (isRestricted ? User.FindFirst("AllowedRegion")?.Value : null);
             string? userAllowedProvinces = isRestricted && !string.IsNullOrEmpty(currentUser?.AllowedProvinces) ? currentUser.AllowedProvinces : (isRestricted ? User.FindFirst("AllowedProvinces")?.Value : null);
+            string? userAllowedDistricts = isRestricted && !string.IsNullOrEmpty(currentUser?.AllowedDistricts) ? currentUser.AllowedDistricts : (isRestricted ? User.FindFirst("AllowedDistricts")?.Value : null);
 
             while (startDate.HasValue && startDate.Value.Year > 2400) startDate = startDate.Value.AddYears(-543);
             while (endDate.HasValue && endDate.Value.Year > 2400) endDate = endDate.Value.AddYears(-543);
-            var cacheKey = BuildCustomerPurchaseSummaryCacheKey(salesRep, startDate, endDate, credit, month, userRepCode, username, searchCustomerCode, searchCustomerName, searchProductCode, region, province, userAllowedRegion, userAllowedProvinces);
+            var cacheKey = BuildCustomerPurchaseSummaryCacheKey(salesRep, startDate, endDate, credit, month, userRepCode, username, searchCustomerCode, searchCustomerName, searchProductCode, region, province, userAllowedRegion, userAllowedProvinces, userAllowedDistricts);
 
             var vm = await _cache.GetOrCreateAsync(cacheKey, async entry =>
             {
                 entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(45);
-                return await _svc.GetCustomerPurchaseSummaryAsync(salesRep, startDate, endDate, credit, userRepCode, userFullName, username, searchCustomerCode, searchCustomerName, searchProductCode, month, region, province, userAllowedRegion, userAllowedProvinces, isRestricted);
+                return await _svc.GetCustomerPurchaseSummaryAsync(salesRep, startDate, endDate, credit, userRepCode, userFullName, username, searchCustomerCode, searchCustomerName, searchProductCode, month, region, province, userAllowedRegion, userAllowedProvinces, isRestricted, userAllowedDistricts);
             }) ?? new CustomerPurchaseSummaryViewModel();
 
             int totalRecords = vm.Rows?.Count ?? 0;
@@ -442,19 +435,18 @@ namespace RoyalD.Web.Controllers
             var currentUser = await UserCacheHelper.GetCurrentUserAsync(_svc.Db, _cache, User.Identity?.Name);
             bool isAdmin = User.IsInRole("admin") || (User.Identity?.Name?.ToLower() == "admin") || (User.Identity?.Name?.ToLower() == "art");
             bool isRestricted = !isAdmin;
-            var pos = User.FindFirst("Position")?.Value ?? "";
-            bool isSalesRepRole = !isAdmin && (pos == "ผู้แทนขาย" || pos == "พนักงานขาย" || pos.Contains("ผู้แทน") || pos.Contains("พนักงานขาย") || pos.Equals("sale", StringComparison.OrdinalIgnoreCase) || pos.Equals("Supervisor", StringComparison.OrdinalIgnoreCase));
-            var userRepCode = isSalesRepRole ? (currentUser?.SalesRepCode ?? User.FindFirst("SalesRepCode")?.Value) : null;
-            var userFullName = isSalesRepRole ? (currentUser?.FullName ?? User.FindFirst("FullName")?.Value ?? User.Identity?.Name) : null;
-            var username = User.Identity?.Name;
+            var userRepCode = isRestricted ? (currentUser?.SalesRepCode ?? User.FindFirst("SalesRepCode")?.Value) : null;
+            var userFullName = isRestricted ? (currentUser?.FullName ?? User.FindFirst("FullName")?.Value ?? User.Identity?.Name) : null;
+            var username = isRestricted ? User.Identity?.Name : null;
 
             string? userAllowedRegion = isRestricted && !string.IsNullOrEmpty(currentUser?.AllowedRegion) ? currentUser.AllowedRegion : (isRestricted ? User.FindFirst("AllowedRegion")?.Value : null);
             string? userAllowedProvinces = isRestricted && !string.IsNullOrEmpty(currentUser?.AllowedProvinces) ? currentUser.AllowedProvinces : (isRestricted ? User.FindFirst("AllowedProvinces")?.Value : null);
+            string? userAllowedDistricts = isRestricted && !string.IsNullOrEmpty(currentUser?.AllowedDistricts) ? currentUser.AllowedDistricts : (isRestricted ? User.FindFirst("AllowedDistricts")?.Value : null);
 
             while (startDate.HasValue && startDate.Value.Year > 2400) startDate = startDate.Value.AddYears(-543);
             while (endDate.HasValue && endDate.Value.Year > 2400) endDate = endDate.Value.AddYears(-543);
 
-            var vm = await _svc.GetCustomerPurchaseSummaryAsync(salesRep, startDate, endDate, credit, userRepCode, userFullName, username, searchCustomerCode, searchCustomerName, searchProductCode, month, region, province, userAllowedRegion, userAllowedProvinces, isRestricted);
+            var vm = await _svc.GetCustomerPurchaseSummaryAsync(salesRep, startDate, endDate, credit, userRepCode, userFullName, username, searchCustomerCode, searchCustomerName, searchProductCode, month, region, province, userAllowedRegion, userAllowedProvinces, isRestricted, userAllowedDistricts);
 
             var bytes = await _svc.ExportCustomerPurchaseSummaryExcelAsync(vm);
             return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"CustomerPurchaseSummary_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx");
