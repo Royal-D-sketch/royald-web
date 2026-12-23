@@ -1957,31 +1957,7 @@ namespace RoyalD.Web.Services
                 Amount = i.Amount
             }).ToListAsync();
             
-            // All customers for autocomplete (cached in memory)
-            if (_cache != null)
-            {
-                vm.AllCustomers = await _cache.GetOrCreateAsync("all_customers_dropdown_cache", async entry =>
-                {
-                    entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(2);
-                    var custs = await _db.Customers.AsNoTracking()
-                        .Where(c => !string.IsNullOrEmpty(c.CustomerCode) && !string.IsNullOrEmpty(c.Name))
-                        .OrderBy(c => c.Name)
-                        .Select(c => new { c.CustomerCode, c.Name })
-                        .ToListAsync();
-                    return custs.Select(x => (x.CustomerCode ?? "", x.Name ?? "")).ToList();
-                }) ?? new List<(string, string)>();
-            }
-            else
-            {
-                var custs = await _db.Customers.AsNoTracking()
-                    .Where(c => !string.IsNullOrEmpty(c.CustomerCode) && !string.IsNullOrEmpty(c.Name))
-                    .OrderBy(c => c.Name)
-                    .Select(c => new { c.CustomerCode, c.Name })
-                    .ToListAsync();
-                vm.AllCustomers = custs.Select(x => (x.CustomerCode ?? "", x.Name ?? "")).ToList();
-            }
-
-            // Set search fields in VM
+            // Set search fields in VM (autocomplete uses /SalesReport/SearchCustomers)
             vm.SearchCustomerCode = searchCustomerCode ?? "";
             vm.SearchCustomerName = searchCustomerName ?? "";
             vm.SearchProductCode = searchProductCode ?? "";

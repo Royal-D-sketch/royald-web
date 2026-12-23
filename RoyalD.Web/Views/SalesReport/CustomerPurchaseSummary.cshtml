@@ -286,9 +286,6 @@
 </div>
 
 @{
-    var customersJson = System.Text.Json.JsonSerializer.Serialize(
-        Model.AllCustomers.Select(c => new { code = c.Code, name = c.Name }).ToList()
-    );
     var pagedRows = ViewBag.PagedRows as List<CustomerPurchaseSummaryRow> ?? Model.Rows.Take(100).ToList();
     int curPage = ViewBag.Page ?? 1;
     int pSize = ViewBag.PageSize ?? 100;
@@ -299,7 +296,6 @@
     decimal totalGrandAmount = Model.Rows.Sum(r => r.Amount);
     decimal totalGrandQty = Model.Rows.Sum(r => r.Quantity);
 }
-<script id="customers-data" type="application/json">@Html.Raw(customersJson)</script>
 
 <div class="d-flex justify-content-between align-items-center mb-2 px-1 text-muted small">
     <span><i class="bi bi-table me-1"></i> แสดง <strong>@startItem - @endItem</strong> จากทั้งหมด <strong>@totRecords.ToString("N0")</strong> รายการ (หน้า <strong>@curPage / @totPages</strong>)</span>
@@ -547,35 +543,42 @@ function onRegionChange() {
     var input = document.getElementById('customerNameInput');
     var dropdown = document.getElementById('customerNameDropdown');
     if (!input || !dropdown) return;
-    var dataEl = document.getElementById('customers-data');
-    var customers = [];
-    try { customers = JSON.parse(dataEl.textContent); } catch(e) {}
+    var debounceTimer = null;
     input.addEventListener('input', function() {
-        var q = this.value.trim().toLowerCase();
-        dropdown.innerHTML = '';
-        if (q.length < 1) { dropdown.style.display = 'none'; return; }
-        var matches = customers.filter(function(c) {
-            return c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q);
-        }).slice(0, 30);
-        if (matches.length === 0) { dropdown.style.display = 'none'; return; }
-        matches.forEach(function(c) {
-            var item = document.createElement('div');
-            item.className = 'autocomplete-item';
-            item.innerHTML = '<span class="text-muted small me-2">' + c.code + '</span>' + c.name;
-            item.addEventListener('mousedown', function(e) {
-                e.preventDefault();
-                input.value = c.name;
-                dropdown.style.display = 'none';
-            });
-            dropdown.appendChild(item);
-        });
-        dropdown.style.display = 'block';
+        var q = this.value.trim();
+        clearTimeout(debounceTimer);
+        if (q.length < 2) { dropdown.innerHTML = ''; dropdown.style.display = 'none'; return; }
+        debounceTimer = setTimeout(function() {
+            fetch('/SalesReport/SearchCustomers?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
+                .then(function(r) { return r.ok ? r.json() : []; })
+                .then(function(matches) {
+                    dropdown.innerHTML = '';
+                    if (!matches || matches.length === 0) { dropdown.style.display = 'none'; return; }
+                    matches.forEach(function(c) {
+                        var item = document.createElement('div');
+                        item.className = 'autocomplete-item';
+                        var codeSpan = document.createElement('span');
+                        codeSpan.className = 'text-muted small me-2';
+                        codeSpan.textContent = c.code || '';
+                        item.appendChild(codeSpan);
+                        item.appendChild(document.createTextNode(c.name || ''));
+                        item.addEventListener('mousedown', function(e) {
+                            e.preventDefault();
+                            input.value = c.name || '';
+                            dropdown.style.display = 'none';
+                        });
+                        dropdown.appendChild(item);
+                    });
+                    dropdown.style.display = 'block';
+                })
+                .catch(function() { dropdown.style.display = 'none'; });
+        }, 250);
     });
     input.addEventListener('blur', function() {
         setTimeout(function() { dropdown.style.display = 'none'; }, 200);
     });
     input.addEventListener('focus', function() {
-        if (input.value.trim().length > 0) input.dispatchEvent(new Event('input'));
+        if (input.value.trim().length >= 2) input.dispatchEvent(new Event('input'));
     });
 })();
 

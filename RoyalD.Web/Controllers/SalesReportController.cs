@@ -421,6 +421,23 @@ namespace RoyalD.Web.Controllers
             return View(vm);
         }
 
+        [HttpGet]
+        public async Task<IActionResult> SearchCustomers(string? q)
+        {
+            var term = (q ?? "").Trim();
+            if (term.Length < 1) return Json(Array.Empty<object>());
+
+            var results = await _svc.Db.Customers.AsNoTracking()
+                .Where(c => !string.IsNullOrEmpty(c.CustomerCode) && !string.IsNullOrEmpty(c.Name) &&
+                            (EF.Functions.ILike(c.Name, "%" + term + "%") || EF.Functions.ILike(c.CustomerCode, "%" + term + "%")))
+                .OrderBy(c => c.Name)
+                .Take(25)
+                .Select(c => new { code = c.CustomerCode, name = c.Name })
+                .ToListAsync();
+
+            return Json(results);
+        }
+
 
 
                 [HttpGet]
