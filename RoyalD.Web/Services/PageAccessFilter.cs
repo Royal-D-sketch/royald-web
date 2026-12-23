@@ -24,6 +24,7 @@ namespace RoyalD.Web.Services
             {
                 if (user.IsInRole("admin") || user.IsInRole("Admin") || (user.Identity?.Name?.ToLower() == "admin") || (user.Identity?.Name?.ToLower() == "art") || ((user.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "").ToLower() == "admin"))
                 {
+                    await TrackMenuVisitAsync(context, user);
                     await next();
                     return;
                 }
@@ -59,6 +60,7 @@ namespace RoyalD.Web.Services
 
                 if (role?.ToLower() == "admin" || username.ToLower() == "admin" || username.ToLower() == "art")
                 {
+                    await TrackMenuVisitAsync(context, user);
                     await next();
                     return;
                 }
@@ -145,9 +147,36 @@ namespace RoyalD.Web.Services
                     context.Result = new RedirectToActionResult("Index", "Home", null);
                     return;
                 }
+
+                await TrackMenuVisitAsync(context, user);
             }
 
             await next();
+        }
+
+        private async Task TrackMenuVisitAsync(ActionExecutingContext context, System.Security.Claims.ClaimsPrincipal user)
+        {
+            try
+            {
+                var req = context.HttpContext.Request;
+                if (!HttpMethods.IsGet(req.Method)) return;
+                if (req.Headers["X-Requested-With"] == "XMLHttpRequest") return;
+
+                var controller = context.RouteData.Values["controller"]?.ToString() ?? "";
+                var action = context.RouteData.Values["action"]?.ToString() ?? "";
+                var cLower = controller.ToLowerInvariant();
+                var aLower = action.ToLowerInvariant();
+
+                if (cLower == "account" || cLower == "home") return;
+                if (aLower.Contains("export") || aLower.Contains("check") || aLower == "ping") return;
+
+                var username = user.Identity?.Name ?? "";
+                var sessionToken = user.FindFirst("SessionToken")?.Value ?? "";
+                int? userId = int.TryParse(user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var uid) ? uid : null;
+
+                await AuditTrailHelper.RecordMenuVisitAsync(_db, _cache, context.HttpContext, username, userId, sessionToken, controller, action);
+            }
+            catch { }
         }
     }
 }

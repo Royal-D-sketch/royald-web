@@ -233,21 +233,31 @@ namespace RoyalD.Web.Controllers
             bool isSalesRep = !isMasterAdmin && (user.Position == "ผู้แทนขาย" || user.Position == "พนักงานขาย" || user.Position.Contains("ผู้แทน") || user.Position.Contains("พนักงานขาย"));
             string roleNormalized = isMasterAdmin ? "admin" : (user.Role?.Trim().ToLower() ?? "user");
 
-            // สร้าง Session Token สำหรับ Cookie ของเครื่องนี้
-            string sessionToken = Guid.NewGuid().ToString("N");
-            user.LastLoginAt = DateTime.UtcNow;
-
-            if (ConcurrentLoginHelper.IsAllowed(user.Username))
+            // บังคับใช้งานได้ทีละ 1 เครื่องสำหรับทุกบัญชี: ตรวจสอบว่ามีเครื่องเดิมใช้งานค้างอยู่หรือไม่
+            bool hadActiveSession = !string.IsNullOrEmpty(user.CurrentSessionToken);
+            AuditLog? prevLoginInfo = null;
+            if (hadActiveSession)
             {
-                // อนุญาตให้เข้าใช้งานพร้อมกันหลายเครื่องได้ (ไม่ตัดเซสชันเครื่องอื่น)
-                user.CurrentSessionToken = "";
-                _cache.Remove($"UserSession_{user.Id}");
+                prevLoginInfo = await _db.AuditLogs.AsNoTracking()
+                    .Where(a => a.Username == user.Username && a.Action == "LOGIN")
+                    .OrderByDescending(a => a.CreatedAt)
+                    .FirstOrDefaultAsync();
             }
-            else
+
+            // สร้าง Session Token ใหม่สำหรับเครื่องนี้ และตัดเซสชันเครื่องเดิมทันที
+            string sessionToken = Guid.NewGuid().ToString("N");
+            var loginUtc = DateTime.UtcNow;
+            var loginThai = TimeHelper.ToThaiTime(loginUtc);
+            user.LastLoginAt = loginUtc;
+            user.CurrentSessionToken = sessionToken;
+            _cache.Set($"UserSession_{user.Id}", sessionToken, TimeSpan.FromHours(24));
+
+            if (hadActiveSession)
             {
-                // บังคับใช้งานได้ทีละ 1 เครื่อง: อัปเดต Token และ Cache เพื่อตัดเซสชันเครื่องเดิมโดยพลัน
-                user.CurrentSessionToken = sessionToken;
-                _cache.Set($"UserSession_{user.Id}", sessionToken, TimeSpan.FromHours(24));
+                string prevInfoText = prevLoginInfo != null
+                    ? $"เข้าล่าสุด {TimeHelper.ToThaiTime(prevLoginInfo.CreatedAt):dd/MM/yyyy HH:mm} น. | พื้นที่: {prevLoginInfo.Area} | IP: {prevLoginInfo.IPAddress}"
+                    : "มีการใช้งานอยู่บนเครื่องอื่น";
+                TempData["ConcurrentLoginWarning"] = $"บัญชี {user.Username} กำลังใช้งานอยู่บนเครื่องอื่น ({prevInfoText}) ระบบได้ออกจากระบบเครื่องเดิมโดยอัตโนมัติแล้ว";
             }
 
             // สิทธิ์การดาวน์โหลดและแคปหน้าจอ:
@@ -301,18 +311,38 @@ namespace RoyalD.Web.Controllers
                 resolvedArea += $" (±{accuracy}ม.)";
             }
 
+            string deviceSummary = AuditTrailHelper.GetDeviceSummary(HttpContext);
+            string clientIp = GetRealIpAddress();
+            AuditTrailHelper.CacheLoginGeo(_cache, user.Username, sessionToken, lat ?? "", lng ?? "", resolvedArea, deviceSummary);
+
             _db.AuditLogs.Add(new AuditLog
             {
                 UserId = user.Id,
                 Username = user.Username,
                 Action = "LOGIN",
-                Detail = $"User {user.FullName} ({user.Position}) logged in",
+                Detail = $"User {user.FullName} ({user.Position}) logged in | เวลาเข้า: {loginThai:dd/MM/yyyy HH:mm:ss} | อุปกรณ์: {deviceSummary}{(hadActiveSession ? " | [เข้าซ้อน: ตัดเซสชันเครื่องเดิม]" : "")}",
                 Latitude = lat ?? "",
                 Longitude = lng ?? "",
                 Area = resolvedArea,
-                IPAddress = GetRealIpAddress(),
-                CreatedAt = DateTime.UtcNow
+                IPAddress = clientIp,
+                CreatedAt = loginUtc
             });
+
+            if (hadActiveSession)
+            {
+                _db.AuditLogs.Add(new AuditLog
+                {
+                    UserId = user.Id,
+                    Username = user.Username,
+                    Action = "CONCURRENT_LOGIN_REPLACED",
+                    Detail = $"เครื่องใหม่ ({deviceSummary}) เข้าระบบซ้อนและตัดเซสชันเครื่องเดิมอัตโนมัติ | เวลา: {loginThai:dd/MM/yyyy HH:mm:ss}",
+                    Latitude = lat ?? "",
+                    Longitude = lng ?? "",
+                    Area = resolvedArea,
+                    IPAddress = clientIp,
+                    CreatedAt = loginUtc
+                });
+            }
             await _db.SaveChangesAsync();
 
             _logger.LogInformation($"User {username} logged in.");
@@ -396,6 +426,8 @@ namespace RoyalD.Web.Controllers
                 }
             }
 
+            await AuditTrailHelper.CloseLastMenuVisitAsync(_db, _cache, username, sessionTokenClaim);
+
             var lastLogin = await _db.AuditLogs
                 .Where(a => a.Username == username && a.Action == "LOGIN")
                 .OrderByDescending(a => a.CreatedAt)
@@ -407,14 +439,16 @@ namespace RoyalD.Web.Controllers
                 if (mins >= 0 && mins <= 1440) duration = mins;
             }
 
+            var logoutUtc = DateTime.UtcNow;
+            var logoutThai = TimeHelper.ToThaiTime(logoutUtc);
             _db.AuditLogs.Add(new AuditLog
             {
                 Username = username,
                 Action = "LOGOUT",
-                Detail = $"User {username} logged out manually",
+                Detail = $"User {username} logged out manually | เวลาออก: {logoutThai:dd/MM/yyyy HH:mm:ss} | ใช้งานรวม: {duration ?? 0} นาที",
                 DurationMinutes = duration,
                 IPAddress = GetRealIpAddress(),
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = logoutUtc
             });
             await _db.SaveChangesAsync();
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -425,6 +459,7 @@ namespace RoyalD.Web.Controllers
         public async Task<IActionResult> SecurityLogout(string? reason)
         {
             var username = User.Identity?.Name ?? "Unknown";
+            await AuditTrailHelper.CloseLastMenuVisitAsync(_db, _cache, username, User.FindFirst("SessionToken")?.Value);
             var lastLogin = await _db.AuditLogs
                 .Where(a => a.Username == username && a.Action == "LOGIN")
                 .OrderByDescending(a => a.CreatedAt)
@@ -455,6 +490,7 @@ namespace RoyalD.Web.Controllers
         public async Task<IActionResult> ForceLogout([FromBody] ForceLogoutRequest req)
         {
             var username = User.Identity?.Name ?? "Unknown";
+            await AuditTrailHelper.CloseLastMenuVisitAsync(_db, _cache, username, User.FindFirst("SessionToken")?.Value);
             var lastLogin = await _db.AuditLogs
                 .Where(a => a.Username == username && a.Action == "LOGIN")
                 .OrderByDescending(a => a.CreatedAt)
