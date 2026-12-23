@@ -29,17 +29,17 @@ namespace RoyalD.Web.Controllers
         public static string BuildCustomerPurchaseSummaryCacheKey(
             string? salesRep, DateTime? startDate, DateTime? endDate, int? credit, string? month,
             string? userRepCode, string? username, string? searchCustomerCode, string? searchCustomerName,
-            string? searchProductCode, string? region, string? province, string? userAllowedRegion, string? userAllowedProvinces, string? userAllowedDistricts = null)
+            string? searchProductCode, string? region, string? province, string? userAllowedRegion, string? userAllowedProvinces, string? userAllowedDistricts = null, string? month25 = null)
         {
-            return $"cust_purch_{salesRep}_{startDate:yyyyMMdd}_{endDate:yyyyMMdd}_{credit}_{month}_{userRepCode}_{username}_{searchCustomerCode}_{searchCustomerName}_{searchProductCode}_{region}_{province}_{userAllowedRegion}_{userAllowedProvinces}_{userAllowedDistricts}";
+            return $"cust_purch_{salesRep}_{month25}_{startDate:yyyyMMdd}_{endDate:yyyyMMdd}_{credit}_{month}_{userRepCode}_{username}_{searchCustomerCode}_{searchCustomerName}_{searchProductCode}_{region}_{province}_{userAllowedRegion}_{userAllowedProvinces}_{userAllowedDistricts}";
         }
 
         public static string BuildCustomerProductCacheKey(
             string? rep, DateTime? startDate, DateTime? endDate, int? credit, string? month,
             DateTime? date, string? q, string? userRepCode, string? username, string? region,
-            string? province, string? district, string? userAllowedRegion, string? userAllowedProvinces, string? userAllowedDistricts)
+            string? province, string? district, string? userAllowedRegion, string? userAllowedProvinces, string? userAllowedDistricts, string? month25 = null)
         {
-            return $"cust_prod_{rep}_{startDate:yyyyMMdd}_{endDate:yyyyMMdd}_{credit}_{month}_{date:yyyyMMdd}_{q}_{userRepCode}_{username}_{region}_{province}_{district}_{userAllowedRegion}_{userAllowedProvinces}_{userAllowedDistricts}";
+            return $"cust_prod_{rep}_{month25}_{startDate:yyyyMMdd}_{endDate:yyyyMMdd}_{credit}_{month}_{date:yyyyMMdd}_{q}_{userRepCode}_{username}_{region}_{province}_{district}_{userAllowedRegion}_{userAllowedProvinces}_{userAllowedDistricts}";
         }
 
         private readonly ReportService _svc;
@@ -264,7 +264,8 @@ namespace RoyalD.Web.Controllers
 
         // Screen 4: Customer Product Details
         public async Task<IActionResult> CustomerProduct(
-            string? rep = null, 
+            string[]? rep = null, 
+            string? month25 = null,
             DateTime? startDate = null, 
             DateTime? endDate = null, 
             int? credit = null, 
@@ -278,6 +279,7 @@ namespace RoyalD.Web.Controllers
             int pageSize = 100) 
         { 
             if (!CheckPerm("customerproduct")) return RedirectToAction("Index", "SalesBill");
+            string? repJoined = rep != null && rep.Length > 0 ? string.Join(",", rep.Where(r => !string.IsNullOrWhiteSpace(r))) : null;
 
             var currentUser = await UserCacheHelper.GetCurrentUserAsync(_svc.Db, _cache, User.Identity?.Name);
             bool isAdmin = User.IsInRole("admin") || (User.Identity?.Name?.ToLower() == "admin") || (User.Identity?.Name?.ToLower() == "art");
@@ -293,13 +295,13 @@ namespace RoyalD.Web.Controllers
             while (startDate.HasValue && startDate.Value.Year > 2400) startDate = startDate.Value.AddYears(-543);
             while (endDate.HasValue && endDate.Value.Year > 2400) endDate = endDate.Value.AddYears(-543);
             while (date.HasValue && date.Value.Year > 2400) date = date.Value.AddYears(-543);
-            var cacheKey = BuildCustomerProductCacheKey(rep, startDate, endDate, credit, month, date, q, userRepCode, username, region, province, district, userAllowedRegion, userAllowedProvinces, userAllowedDistricts);
+            var cacheKey = BuildCustomerProductCacheKey(repJoined, startDate, endDate, credit, month, date, q, userRepCode, username, region, province, district, userAllowedRegion, userAllowedProvinces, userAllowedDistricts, month25);
             var vm = await _cache.GetOrCreateAsync(cacheKey, async entry =>
             {
                 entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(45);
                 return await _svc.GetCustomerProductReportAsync(
-                    rep, startDate, endDate, credit, q, userRepCode, userFullName, username, month, date,
-                    region, province, district, userAllowedRegion, userAllowedProvinces, userAllowedDistricts, isRestricted);
+                    repJoined, startDate, endDate, credit, q, userRepCode, userFullName, username, month, date,
+                    region, province, district, userAllowedRegion, userAllowedProvinces, userAllowedDistricts, isRestricted, month25);
             }) ?? new CustomerProductViewModel();
 
             int totalRecords = vm.Items?.Count ?? 0;
@@ -319,9 +321,10 @@ namespace RoyalD.Web.Controllers
 
             ViewBag.SelectedRep = vm.SelectedRep;
             ViewBag.SelectedMonth = month;
+            ViewBag.SelectedMonth25 = vm.SelectedMonth25;
             ViewBag.SelectedDate = date?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-            ViewBag.StartDate = startDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-            ViewBag.EndDate = endDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            ViewBag.StartDate = vm.StartDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            ViewBag.EndDate = vm.EndDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
             ViewBag.Credit = credit;
             ViewBag.SearchQ = q;
             ViewBag.SelectedRegion = vm.SelectedRegion;
@@ -350,7 +353,8 @@ namespace RoyalD.Web.Controllers
 
 
         public async Task<IActionResult> CustomerPurchaseSummary(
-            string? salesRep = null, 
+            string[]? salesRep = null, 
+            string? month25 = null,
             DateTime? startDate = null,
             DateTime? endDate = null,
             int? credit = null,
@@ -364,6 +368,7 @@ namespace RoyalD.Web.Controllers
             int pageSize = 100) 
         { 
             if (!CheckPerm("customerpurchasesummary")) return RedirectToAction("Index", "SalesBill");
+            string? salesRepJoined = salesRep != null && salesRep.Length > 0 ? string.Join(",", salesRep.Where(r => !string.IsNullOrWhiteSpace(r))) : null;
 
             var currentUser = await UserCacheHelper.GetCurrentUserAsync(_svc.Db, _cache, User.Identity?.Name);
             bool isAdmin = User.IsInRole("admin") || (User.Identity?.Name?.ToLower() == "admin") || (User.Identity?.Name?.ToLower() == "art");
@@ -379,12 +384,12 @@ namespace RoyalD.Web.Controllers
 
             while (startDate.HasValue && startDate.Value.Year > 2400) startDate = startDate.Value.AddYears(-543);
             while (endDate.HasValue && endDate.Value.Year > 2400) endDate = endDate.Value.AddYears(-543);
-            var cacheKey = BuildCustomerPurchaseSummaryCacheKey(salesRep, startDate, endDate, credit, month, userRepCode, username, searchCustomerCode, searchCustomerName, searchProductCode, region, province, userAllowedRegion, userAllowedProvinces, userAllowedDistricts);
+            var cacheKey = BuildCustomerPurchaseSummaryCacheKey(salesRepJoined, startDate, endDate, credit, month, userRepCode, username, searchCustomerCode, searchCustomerName, searchProductCode, region, province, userAllowedRegion, userAllowedProvinces, userAllowedDistricts, month25);
 
             var vm = await _cache.GetOrCreateAsync(cacheKey, async entry =>
             {
                 entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(45);
-                return await _svc.GetCustomerPurchaseSummaryAsync(salesRep, startDate, endDate, credit, userRepCode, userFullName, username, searchCustomerCode, searchCustomerName, searchProductCode, month, region, province, userAllowedRegion, userAllowedProvinces, isRestricted, userAllowedDistricts);
+                return await _svc.GetCustomerPurchaseSummaryAsync(salesRepJoined, startDate, endDate, credit, userRepCode, userFullName, username, searchCustomerCode, searchCustomerName, searchProductCode, month, region, province, userAllowedRegion, userAllowedProvinces, isRestricted, userAllowedDistricts, month25);
             }) ?? new CustomerPurchaseSummaryViewModel();
 
             int totalRecords = vm.Rows?.Count ?? 0;
@@ -401,10 +406,11 @@ namespace RoyalD.Web.Controllers
             ViewBag.TotalRecords = totalRecords;
             ViewBag.TotalPages = totalPages;
             ViewBag.PagedRows = pagedRows;
-            ViewBag.SelectedSalesRep = salesRep;
+            ViewBag.SelectedSalesRep = vm.SelectedSalesRep;
             ViewBag.SelectedMonth = month;
-            ViewBag.StartDate = startDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-            ViewBag.EndDate = endDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            ViewBag.SelectedMonth25 = vm.SelectedMonth25;
+            ViewBag.StartDate = vm.StartDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            ViewBag.EndDate = vm.EndDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
             ViewBag.Credit = credit;
             ViewBag.SearchCustomerCode = searchCustomerCode;
             ViewBag.SearchCustomerName = searchCustomerName;
@@ -419,7 +425,8 @@ namespace RoyalD.Web.Controllers
 
                 [HttpGet]
         public async Task<IActionResult> ExportCustomerPurchaseSummaryExcel(
-            string? salesRep = null,
+            string[]? salesRep = null,
+            string? month25 = null,
             DateTime? startDate = null,
             DateTime? endDate = null,
             int? credit = null,
@@ -431,6 +438,7 @@ namespace RoyalD.Web.Controllers
             string? province = null)
         {
             if (!CanDownload()) return Forbid();
+            string? salesRepJoined = salesRep != null && salesRep.Length > 0 ? string.Join(",", salesRep.Where(r => !string.IsNullOrWhiteSpace(r))) : null;
 
             var currentUser = await UserCacheHelper.GetCurrentUserAsync(_svc.Db, _cache, User.Identity?.Name);
             bool isAdmin = User.IsInRole("admin") || (User.Identity?.Name?.ToLower() == "admin") || (User.Identity?.Name?.ToLower() == "art");
@@ -446,7 +454,7 @@ namespace RoyalD.Web.Controllers
             while (startDate.HasValue && startDate.Value.Year > 2400) startDate = startDate.Value.AddYears(-543);
             while (endDate.HasValue && endDate.Value.Year > 2400) endDate = endDate.Value.AddYears(-543);
 
-            var vm = await _svc.GetCustomerPurchaseSummaryAsync(salesRep, startDate, endDate, credit, userRepCode, userFullName, username, searchCustomerCode, searchCustomerName, searchProductCode, month, region, province, userAllowedRegion, userAllowedProvinces, isRestricted, userAllowedDistricts);
+            var vm = await _svc.GetCustomerPurchaseSummaryAsync(salesRepJoined, startDate, endDate, credit, userRepCode, userFullName, username, searchCustomerCode, searchCustomerName, searchProductCode, month, region, province, userAllowedRegion, userAllowedProvinces, isRestricted, userAllowedDistricts, month25);
 
             var bytes = await _svc.ExportCustomerPurchaseSummaryExcelAsync(vm);
             return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"CustomerPurchaseSummary_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx");
@@ -486,7 +494,8 @@ namespace RoyalD.Web.Controllers
 
 
         public async Task<IActionResult> ExportCustomerProductExcel(
-            string? rep = null, 
+            string[]? rep = null, 
+            string? month25 = null,
             DateTime? startDate = null, 
             DateTime? endDate = null, 
             int? credit = null, 
@@ -499,6 +508,7 @@ namespace RoyalD.Web.Controllers
         {
             if (!CheckPerm("customerproduct")) return Forbid();
             if (!CanDownload()) return Forbid();
+            string? repJoined = rep != null && rep.Length > 0 ? string.Join(",", rep.Where(r => !string.IsNullOrWhiteSpace(r))) : null;
 
             var currentUser = await UserCacheHelper.GetCurrentUserAsync(_svc.Db, _cache, User.Identity?.Name);
             bool isAdmin = User.IsInRole("admin") || (User.Identity?.Name?.ToLower() == "admin") || (User.Identity?.Name?.ToLower() == "art");
@@ -512,8 +522,8 @@ namespace RoyalD.Web.Controllers
             string? userAllowedDistricts = isRestricted && !string.IsNullOrEmpty(currentUser?.AllowedDistricts) ? currentUser.AllowedDistricts : (isRestricted ? User.FindFirst("AllowedDistricts")?.Value : null);
 
             var data = await _svc.GetCustomerProductReportAsync(
-                rep, startDate, endDate, credit, q, userRepCode, userFullName, username, month, date,
-                region, province, district, userAllowedRegion, userAllowedProvinces, userAllowedDistricts, isRestricted);
+                repJoined, startDate, endDate, credit, q, userRepCode, userFullName, username, month, date,
+                region, province, district, userAllowedRegion, userAllowedProvinces, userAllowedDistricts, isRestricted, month25);
 
             var bytes = await _svc.ExportCustomerProductExcelAsync(data);
             return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -521,7 +531,8 @@ namespace RoyalD.Web.Controllers
         }
 
         public async Task<IActionResult> ExportCustomerProductCsv(
-            string? rep = null, 
+            string[]? rep = null, 
+            string? month25 = null,
             DateTime? startDate = null, 
             DateTime? endDate = null, 
             int? credit = null, 
@@ -534,6 +545,7 @@ namespace RoyalD.Web.Controllers
         {
             if (!CheckPerm("customerproduct")) return Forbid();
             if (!CanDownload()) return Forbid();
+            string? repJoined = rep != null && rep.Length > 0 ? string.Join(",", rep.Where(r => !string.IsNullOrWhiteSpace(r))) : null;
 
             var currentUser = await UserCacheHelper.GetCurrentUserAsync(_svc.Db, _cache, User.Identity?.Name);
             bool isAdmin = User.IsInRole("admin") || (User.Identity?.Name?.ToLower() == "admin") || (User.Identity?.Name?.ToLower() == "art");
@@ -547,8 +559,8 @@ namespace RoyalD.Web.Controllers
             string? userAllowedDistricts = isRestricted && !string.IsNullOrEmpty(currentUser?.AllowedDistricts) ? currentUser.AllowedDistricts : (isRestricted ? User.FindFirst("AllowedDistricts")?.Value : null);
 
             var data = await _svc.GetCustomerProductReportAsync(
-                rep, startDate, endDate, credit, q, userRepCode, userFullName, username, month, date,
-                region, province, district, userAllowedRegion, userAllowedProvinces, userAllowedDistricts, isRestricted);
+                repJoined, startDate, endDate, credit, q, userRepCode, userFullName, username, month, date,
+                region, province, district, userAllowedRegion, userAllowedProvinces, userAllowedDistricts, isRestricted, month25);
 
             var sb = new System.Text.StringBuilder();
             sb.AppendLine("ลำดับ,เดือน,รหัสลูกค้า,ชื่อลูกค้า,รหัสสินค้า : ชื่อสินค้า,หน่วยสินค้า,ราคาต่อหน่วย,เครดิต(วัน),ชื่อผู้แทนขาย");
@@ -572,7 +584,7 @@ namespace RoyalD.Web.Controllers
         public async Task<IActionResult> ProductGroupSales(
             [FromServices] AppDbContext db,
             [FromServices] ProductGroupService groupService,
-            string? salesRep = null,
+            string[]? salesRep = null,
             string? month25 = null,
             DateTime? startDate = null,
             DateTime? endDate = null,
@@ -580,11 +592,12 @@ namespace RoyalD.Web.Controllers
             string? province = null,
             string? district = null)
         {
-            var cacheKey = $"pg_sales_{salesRep}_{month25}_{startDate:yyyyMMdd}_{endDate:yyyyMMdd}_{region}_{province}_{district}_{User.Identity?.Name}";
+            string? salesRepJoined = salesRep != null && salesRep.Length > 0 ? string.Join(",", salesRep.Where(r => !string.IsNullOrWhiteSpace(r))) : null;
+            var cacheKey = $"pg_sales_{salesRepJoined}_{month25}_{startDate:yyyyMMdd}_{endDate:yyyyMMdd}_{region}_{province}_{district}_{User.Identity?.Name}";
             var vm = await _cache.GetOrCreateAsync(cacheKey, async entry =>
             {
                 entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
-                return await BuildProductGroupSalesVmAsync(db, groupService, salesRep, month25, startDate, endDate, region, province, district);
+                return await BuildProductGroupSalesVmAsync(db, groupService, salesRepJoined, month25, startDate, endDate, region, province, district);
             });
             return View(vm);
         }
@@ -593,7 +606,7 @@ namespace RoyalD.Web.Controllers
         public async Task<IActionResult> PrintProductGroupSalesPdf(
             [FromServices] AppDbContext db,
             [FromServices] ProductGroupService groupService,
-            string? salesRep = null,
+            string[]? salesRep = null,
             string? month25 = null,
             DateTime? startDate = null,
             DateTime? endDate = null,
@@ -602,7 +615,8 @@ namespace RoyalD.Web.Controllers
             string? district = null)
         {
             if (!CanDownload()) return Forbid();
-            var vm = await BuildProductGroupSalesVmAsync(db, groupService, salesRep, month25, startDate, endDate, region, province, district);
+            string? salesRepJoined = salesRep != null && salesRep.Length > 0 ? string.Join(",", salesRep.Where(r => !string.IsNullOrWhiteSpace(r))) : null;
+            var vm = await BuildProductGroupSalesVmAsync(db, groupService, salesRepJoined, month25, startDate, endDate, region, province, district);
             ViewBag.PrintedBy = User.FindFirst("FullName")?.Value ?? User.Identity?.Name ?? "Admin";
             return View("PrintProductGroupSalesPdf", vm);
         }
@@ -611,7 +625,7 @@ namespace RoyalD.Web.Controllers
         public async Task<IActionResult> ExportProductGroupSalesExcel(
             [FromServices] AppDbContext db,
             [FromServices] ProductGroupService groupService,
-            string? salesRep = null,
+            string[]? salesRep = null,
             string? month25 = null,
             DateTime? startDate = null,
             DateTime? endDate = null,
@@ -620,7 +634,8 @@ namespace RoyalD.Web.Controllers
             string? district = null)
         {
             if (!CanDownload()) return Forbid();
-            var vm = await BuildProductGroupSalesVmAsync(db, groupService, salesRep, month25, startDate, endDate, region, province, district);
+            string? salesRepJoined = salesRep != null && salesRep.Length > 0 ? string.Join(",", salesRep.Where(r => !string.IsNullOrWhiteSpace(r))) : null;
+            var vm = await BuildProductGroupSalesVmAsync(db, groupService, salesRepJoined, month25, startDate, endDate, region, province, district);
 
             ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
 

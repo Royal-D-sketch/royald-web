@@ -356,7 +356,7 @@
                     </a>
                 }
 
-                @if (hasBill || hasCustProd || hasGroupSales || hasCancel || hasReturnedToAccount)
+                @if (hasBill || RoyalD.Web.Services.DebtStatusPermissionHelper.CanAccessOrderSummaryMt(User) || hasCustProd || hasGroupSales || hasCancel || hasReturnedToAccount)
                 {
                     <div class="nav-section">บิลขาย</div>
                     @if (hasBill) { <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "SalesBill" && ViewContext.RouteData.Values["action"]?.ToString() != "OrderSummary" ? "active" : "")"
@@ -1124,6 +1124,15 @@ else
             var evt = document.createEvent('HTMLEvents');
             evt.initEvent('change', false, true);
             this.dispatchEvent(evt);
+        });
+        $(".select2-multi").each(function() {
+            $(this).select2({
+                theme: "classic",
+                width: "100%",
+                closeOnSelect: false,
+                allowClear: true,
+                placeholder: $(this).data('placeholder') || '-- เลือกได้มากกว่า 1 คน --'
+            });
         });
     });
 </script>

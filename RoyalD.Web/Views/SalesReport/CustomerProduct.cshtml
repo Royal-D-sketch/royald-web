@@ -179,8 +179,8 @@
                 </button>
                 <ul class="dropdown-menu">
                     <li><a class="dropdown-item" href="#" onclick="window.print();"><i class="bi bi-file-pdf text-danger"></i> PDF / พิมพ์</a></li>
-                    <li><a class="dropdown-item" href="/SalesReport/ExportCustomerProductExcel?rep=@(Model.SelectedRep)&q=@(Model.SearchQuery)&startDate=@(Model.StartDate?.ToString("yyyy-MM-dd"))&endDate=@(Model.EndDate?.ToString("yyyy-MM-dd"))&credit=@(Model.Credit)&region=@(Model.SelectedRegion)&province=@(Model.SelectedProvince)&district=@(Model.SelectedDistrict)"><i class="bi bi-file-earmark-excel text-success"></i> Excel</a></li>
-                    <li><a class="dropdown-item" href="/SalesReport/ExportCustomerProductCsv?rep=@(Model.SelectedRep)&q=@(Model.SearchQuery)&startDate=@(Model.StartDate?.ToString("yyyy-MM-dd"))&endDate=@(Model.EndDate?.ToString("yyyy-MM-dd"))&credit=@(Model.Credit)&region=@(Model.SelectedRegion)&province=@(Model.SelectedProvince)&district=@(Model.SelectedDistrict)"><i class="bi bi-filetype-csv text-primary"></i> CSV</a></li>
+                    <li><a class="dropdown-item" href="/SalesReport/ExportCustomerProductExcel?rep=@(Model.SelectedRep)&month25=@(Model.SelectedMonth25)&q=@(Model.SearchQuery)&startDate=@(Model.StartDate?.ToString("yyyy-MM-dd"))&endDate=@(Model.EndDate?.ToString("yyyy-MM-dd"))&credit=@(Model.Credit)&region=@(Model.SelectedRegion)&province=@(Model.SelectedProvince)&district=@(Model.SelectedDistrict)"><i class="bi bi-file-earmark-excel text-success"></i> Excel</a></li>
+                    <li><a class="dropdown-item" href="/SalesReport/ExportCustomerProductCsv?rep=@(Model.SelectedRep)&month25=@(Model.SelectedMonth25)&q=@(Model.SearchQuery)&startDate=@(Model.StartDate?.ToString("yyyy-MM-dd"))&endDate=@(Model.EndDate?.ToString("yyyy-MM-dd"))&credit=@(Model.Credit)&region=@(Model.SelectedRegion)&province=@(Model.SelectedProvince)&district=@(Model.SelectedDistrict)"><i class="bi bi-filetype-csv text-primary"></i> CSV</a></li>
                 </ul>
             </div>
         </div>
@@ -199,13 +199,18 @@
                     placeholder="พิมพ์ชื่อลูกค้า, รหัส, ชื่อสินค้า..."
                     value="@Model.SearchQuery" autofocus autocomplete="off" />
             </div>
-            <div class="col-md-2">
-                <label class="form-label fw-bold text-success"><i class="bi bi-person me-1"></i> ผู้แทนขาย</label>
-                <select name="rep" class="form-select select2-searchable">
-                    <option value="">@(isSalesRep ? "-- ทุกผู้แทนที่รับผิดชอบ --" : "-- ทุกคน --")</option>
+            <div class="col-md-3">
+                <label class="form-label fw-bold text-success"><i class="bi bi-person me-1"></i> ผู้แทนขาย (เลือกได้หลายคน)</label>
+                @{
+                    var selectedCpReps = (Model.SelectedRep ?? "")
+                        .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                        .Select(s => s.Trim())
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                }
+                <select name="rep" class="form-select select2-multi" multiple="multiple" data-placeholder="@(isSalesRep ? "-- ทุกผู้แทนที่รับผิดชอบ --" : "-- ทุกคน --")">
                     @foreach (var r in Model.AllReps)
                     {
-                        <option value="@r" selected="@(Model.SelectedRep == r ? "selected" : null)">@r</option>
+                        <option value="@r" selected="@(selectedCpReps.Contains(r) ? "selected" : null)">@r</option>
                     }
                 </select>
             </div>
@@ -245,13 +250,23 @@
                     }
                 </select>
             </div>
+            <div class="col-md-4">
+                <label class="form-label fw-bold text-success"><i class="bi bi-calendar-check me-1"></i> รอบปิดทริปตัด 25 (ประจำเดือน)</label>
+                <select name="month25" id="month25Select" class="form-select" onchange="onMonth25Change(this)">
+                    <option value="">-- กำหนดช่วงวันที่เอง / ทั้งหมด --</option>
+                    @foreach (var m in Model.AvailableMonths25)
+                    {
+                        <option value="@m.Key" data-start="@m.StartDate.ToString("yyyy-MM-dd")" data-end="@m.EndDate.ToString("yyyy-MM-dd")" selected="@(m.Key == Model.SelectedMonth25 ? "selected" : null)">@m.Label</option>
+                    }
+                </select>
+            </div>
             <div class="col-md-2">
                 <label class="form-label fw-bold text-success"><i class="bi bi-calendar-event me-1"></i> ตั้งแต่วันที่</label>
-                <input type="date" name="startDate" class="form-control" value="@(Model.StartDate?.ToString("yyyy-MM-dd"))" />
+                <input type="date" name="startDate" id="startDateInput" class="form-control" value="@(Model.StartDate?.ToString("yyyy-MM-dd"))" oninput="clearMonth25()" />
             </div>
             <div class="col-md-2">
                 <label class="form-label fw-bold text-success"><i class="bi bi-calendar-event me-1"></i> ถึงวันที่</label>
-                <input type="date" name="endDate" class="form-control" value="@(Model.EndDate?.ToString("yyyy-MM-dd"))" />
+                <input type="date" name="endDate" id="endDateInput" class="form-control" value="@(Model.EndDate?.ToString("yyyy-MM-dd"))" oninput="clearMonth25()" />
             </div>
             <div class="col-md-2">
                 <label class="form-label fw-bold text-success"><i class="bi bi-clock-history me-1"></i> เครดิต</label>
@@ -407,10 +422,10 @@
                 @if (curPage > 1)
                 {
                     <li class="page-item">
-                        <a class="page-link" href="@Url.Action("CustomerProduct", new { rep = Model.SelectedRep, q = Model.SearchQuery, startDate = Model.StartDate?.ToString("yyyy-MM-dd"), endDate = Model.EndDate?.ToString("yyyy-MM-dd"), credit = Model.Credit, region = Model.SelectedRegion, province = Model.SelectedProvince, district = Model.SelectedDistrict, page = 1, pageSize = pSize })" title="หน้าแรก">«</a>
+                        <a class="page-link" href="@Url.Action("CustomerProduct", new { rep = Model.SelectedRep, month25 = Model.SelectedMonth25, q = Model.SearchQuery, startDate = Model.StartDate?.ToString("yyyy-MM-dd"), endDate = Model.EndDate?.ToString("yyyy-MM-dd"), credit = Model.Credit, region = Model.SelectedRegion, province = Model.SelectedProvince, district = Model.SelectedDistrict, page = 1, pageSize = pSize })" title="หน้าแรก">«</a>
                     </li>
                     <li class="page-item">
-                        <a class="page-link" href="@Url.Action("CustomerProduct", new { rep = Model.SelectedRep, q = Model.SearchQuery, startDate = Model.StartDate?.ToString("yyyy-MM-dd"), endDate = Model.EndDate?.ToString("yyyy-MM-dd"), credit = Model.Credit, region = Model.SelectedRegion, province = Model.SelectedProvince, district = Model.SelectedDistrict, page = curPage - 1, pageSize = pSize })">‹ ก่อนหน้า</a>
+                        <a class="page-link" href="@Url.Action("CustomerProduct", new { rep = Model.SelectedRep, month25 = Model.SelectedMonth25, q = Model.SearchQuery, startDate = Model.StartDate?.ToString("yyyy-MM-dd"), endDate = Model.EndDate?.ToString("yyyy-MM-dd"), credit = Model.Credit, region = Model.SelectedRegion, province = Model.SelectedProvince, district = Model.SelectedDistrict, page = curPage - 1, pageSize = pSize })">‹ ก่อนหน้า</a>
                     </li>
                 }
 
@@ -422,17 +437,17 @@
                     }
                     else
                     {
-                        <li class="page-item"><a class="page-link" href="@Url.Action("CustomerProduct", new { rep = Model.SelectedRep, q = Model.SearchQuery, startDate = Model.StartDate?.ToString("yyyy-MM-dd"), endDate = Model.EndDate?.ToString("yyyy-MM-dd"), credit = Model.Credit, region = Model.SelectedRegion, province = Model.SelectedProvince, district = Model.SelectedDistrict, page = p, pageSize = pSize })">@p</a></li>
+                        <li class="page-item"><a class="page-link" href="@Url.Action("CustomerProduct", new { rep = Model.SelectedRep, month25 = Model.SelectedMonth25, q = Model.SearchQuery, startDate = Model.StartDate?.ToString("yyyy-MM-dd"), endDate = Model.EndDate?.ToString("yyyy-MM-dd"), credit = Model.Credit, region = Model.SelectedRegion, province = Model.SelectedProvince, district = Model.SelectedDistrict, page = p, pageSize = pSize })">@p</a></li>
                     }
                 }
 
                 @if (curPage < totPages)
                 {
                     <li class="page-item">
-                        <a class="page-link" href="@Url.Action("CustomerProduct", new { rep = Model.SelectedRep, q = Model.SearchQuery, startDate = Model.StartDate?.ToString("yyyy-MM-dd"), endDate = Model.EndDate?.ToString("yyyy-MM-dd"), credit = Model.Credit, region = Model.SelectedRegion, province = Model.SelectedProvince, district = Model.SelectedDistrict, page = curPage + 1, pageSize = pSize })">ถัดไป ›</a>
+                        <a class="page-link" href="@Url.Action("CustomerProduct", new { rep = Model.SelectedRep, month25 = Model.SelectedMonth25, q = Model.SearchQuery, startDate = Model.StartDate?.ToString("yyyy-MM-dd"), endDate = Model.EndDate?.ToString("yyyy-MM-dd"), credit = Model.Credit, region = Model.SelectedRegion, province = Model.SelectedProvince, district = Model.SelectedDistrict, page = curPage + 1, pageSize = pSize })">ถัดไป ›</a>
                     </li>
                     <li class="page-item">
-                        <a class="page-link" href="@Url.Action("CustomerProduct", new { rep = Model.SelectedRep, q = Model.SearchQuery, startDate = Model.StartDate?.ToString("yyyy-MM-dd"), endDate = Model.EndDate?.ToString("yyyy-MM-dd"), credit = Model.Credit, region = Model.SelectedRegion, province = Model.SelectedProvince, district = Model.SelectedDistrict, page = totPages, pageSize = pSize })" title="หน้าสุดท้าย">»</a>
+                        <a class="page-link" href="@Url.Action("CustomerProduct", new { rep = Model.SelectedRep, month25 = Model.SelectedMonth25, q = Model.SearchQuery, startDate = Model.StartDate?.ToString("yyyy-MM-dd"), endDate = Model.EndDate?.ToString("yyyy-MM-dd"), credit = Model.Credit, region = Model.SelectedRegion, province = Model.SelectedProvince, district = Model.SelectedDistrict, page = totPages, pageSize = pSize })" title="หน้าสุดท้าย">»</a>
                     </li>
                 }
             </ul>
@@ -442,6 +457,19 @@
 
 @section Scripts {
 <script>
+    function onMonth25Change(select) {
+        const opt = select.options[select.selectedIndex];
+        if (opt && opt.value) {
+            const start = opt.getAttribute('data-start');
+            const end = opt.getAttribute('data-end');
+            if (start) document.getElementById('startDateInput').value = start;
+            if (end) document.getElementById('endDateInput').value = end;
+        }
+    }
+    function clearMonth25() {
+        const sel = document.getElementById('month25Select');
+        if (sel) sel.value = '';
+    }
     const allProvincesMap = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.RegionProvincesMap));
     const allAvailableProvinces = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.AvailableProvinces));
     const provinceDistrictsMap = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ProvinceDistricts));

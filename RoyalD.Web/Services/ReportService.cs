@@ -145,6 +145,8 @@ namespace RoyalD.Web.Services
         public List<string> SalesReps { get; set; } = new();
         public string? SelectedSalesRep { get; set; }
         public string? SelectedMonth { get; set; }
+        public string SelectedMonth25 { get; set; } = "";
+        public List<Month25Option> AvailableMonths25 { get; set; } = new();
         public DateTime? StartDate { get; set; }
         public DateTime? EndDate { get; set; }
         public int? Credit { get; set; }
@@ -1183,6 +1185,92 @@ namespace RoyalD.Web.Services
             return matched.OrderBy(x => x).ToList();
         }
 
+        public static List<Month25Option> BuildMonth25Options(int count = 14)
+        {
+            var thaiMonthAbbr = new[] { "", "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค." };
+            var availableMonths25 = new List<Month25Option>();
+            var nowTH = DateTime.UtcNow.AddHours(7);
+            var baseMonth = nowTH.Day > 25 ? new DateTime(nowTH.Year, nowTH.Month, 1).AddMonths(1) : new DateTime(nowTH.Year, nowTH.Month, 1);
+
+            for (int i = 0; i < count; i++)
+            {
+                var target = baseMonth.AddMonths(-i);
+                int y = target.Year;
+                int m = target.Month;
+                var s25 = m == 1 ? new DateTime(y - 1, 12, 26) : new DateTime(y, m - 1, 26);
+                var e25 = new DateTime(y, m, 25);
+                var thaiYearShort = (y + 543) % 100;
+                availableMonths25.Add(new Month25Option
+                {
+                    Key = $"{y}-{m:D2}",
+                    Label = $"รอบตัด 25 {thaiMonthAbbr[m]} {thaiYearShort:D2} ({s25:dd/MM/yy} - {e25:dd/MM/yy})",
+                    StartDate = s25,
+                    EndDate = e25
+                });
+            }
+            return availableMonths25;
+        }
+
+        public static (DateTime? StartDate, DateTime? EndDate, string SelectedMonth25) ResolveMonth25Dates(
+            string? month25, DateTime? startDate, DateTime? endDate, List<Month25Option> availableMonths25)
+        {
+            if (!string.IsNullOrWhiteSpace(month25))
+            {
+                var opt = availableMonths25.FirstOrDefault(x => x.Key == month25.Trim());
+                if (opt != null)
+                {
+                    return (opt.StartDate, opt.EndDate, opt.Key);
+                }
+            }
+            return (startDate, endDate, "");
+        }
+
+        private static IQueryable<SalesBillItem> ApplyMultiPatternILikeFilter(
+            IQueryable<SalesBillItem> itemQuery, string? rawInput, bool isProductCode)
+        {
+            if (string.IsNullOrWhiteSpace(rawInput)) return itemQuery;
+
+            var codes = rawInput
+                .Split(new[] { ',', ';', ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (codes.Count == 0) return itemQuery;
+
+            if (codes.Count == 1)
+            {
+                var code = codes[0];
+                return isProductCode
+                    ? itemQuery.Where(i => EF.Functions.ILike(i.ProductCode ?? "", "%" + code + "%"))
+                    : itemQuery.Where(i => EF.Functions.ILike(i.SalesBill.CustomerCode ?? "", "%" + code + "%"));
+            }
+
+            var param = System.Linq.Expressions.Expression.Parameter(typeof(SalesBillItem), "i");
+            System.Linq.Expressions.Expression propExpr = isProductCode
+                ? System.Linq.Expressions.Expression.Property(param, nameof(SalesBillItem.ProductCode))
+                : System.Linq.Expressions.Expression.Property(
+                    System.Linq.Expressions.Expression.Property(param, nameof(SalesBillItem.SalesBill)),
+                    nameof(SalesBill.CustomerCode));
+            var coalesced = System.Linq.Expressions.Expression.Coalesce(propExpr, System.Linq.Expressions.Expression.Constant(""));
+            var efFunctions = System.Linq.Expressions.Expression.Constant(EF.Functions);
+            var ilikeMethod = typeof(NpgsqlDbFunctionsExtensions).GetMethod(
+                nameof(NpgsqlDbFunctionsExtensions.ILike),
+                new[] { typeof(DbFunctions), typeof(string), typeof(string) });
+
+            System.Linq.Expressions.Expression? body = null;
+            foreach (var c in codes)
+            {
+                var call = ilikeMethod != null
+                    ? System.Linq.Expressions.Expression.Call(ilikeMethod, efFunctions, coalesced, System.Linq.Expressions.Expression.Constant("%" + c + "%"))
+                    : System.Linq.Expressions.Expression.Call(coalesced, typeof(string).GetMethod(nameof(string.Contains), new[] { typeof(string) })!, System.Linq.Expressions.Expression.Constant(c));
+                body = body == null ? call : System.Linq.Expressions.Expression.OrElse(body, call);
+            }
+
+            if (body == null) return itemQuery;
+            var lambda = System.Linq.Expressions.Expression.Lambda<Func<SalesBillItem, bool>>(body, param);
+            return itemQuery.Where(lambda);
+        }
+
         public async Task<CustomerProductViewModel> GetCustomerProductReportAsync(
             string? selectedRep, 
             DateTime? startDate = null,
@@ -1200,8 +1288,11 @@ namespace RoyalD.Web.Services
             string? userAllowedRegion = null,
             string? userAllowedProvinces = null,
             string? userAllowedDistricts = null,
-            bool isRestricted = false)
+            bool isRestricted = false,
+            string? month25 = null)
         {
+            var availableMonths25 = BuildMonth25Options();
+            var (effStartDate, effEndDate, selectedM25) = ResolveMonth25Dates(month25, startDate, endDate, availableMonths25);
             var allDbReps = await _db.SalesBills
                 .Where(b => b.SalesRep != null && b.SalesRep != "")
                 .Select(b => b.SalesRep)
@@ -1218,9 +1309,11 @@ namespace RoyalD.Web.Services
                 SearchQuery = q,
                 SelectedRep = selectedRep,
                 SelectedMonth = selectedMonth,
+                SelectedMonth25 = selectedM25,
+                AvailableMonths25 = availableMonths25,
                 SelectedDate = selectedDate,
-                StartDate = startDate,
-                EndDate = endDate,
+                StartDate = effStartDate,
+                EndDate = effEndDate,
                 Credit = credit,
                 AllMonths = StandardMonthsMap,
                 SelectedRegion = areaScope.SelectedRegion,
@@ -1275,21 +1368,21 @@ namespace RoyalD.Web.Services
 
             query = ModernTradeScopeHelper.ApplySalesBillItemScope(query, username, filterReps);
 
-            if (startDate.HasValue)
+            if (effStartDate.HasValue)
             {
-                var sDate = startDate.Value.Date;
+                var sDate = effStartDate.Value.Date;
                 query = query.Where(i => i.SalesBill.BillDate >= sDate);
             }
-            if (endDate.HasValue)
+            if (effEndDate.HasValue)
             {
-                var eDate = endDate.Value.Date.AddDays(1).AddTicks(-1);
+                var eDate = effEndDate.Value.Date.AddDays(1).AddTicks(-1);
                 query = query.Where(i => i.SalesBill.BillDate <= eDate);
             }
             if (credit.HasValue)
             {
                 query = query.Where(i => i.SalesBill.Credit == credit.Value);
             }
-            if (!startDate.HasValue && !endDate.HasValue)
+            if (!effStartDate.HasValue && !effEndDate.HasValue)
             {
                 if (selectedDate.HasValue)
                     query = query.Where(i => i.SalesBill.BillDate.Date == selectedDate.Value.Date);
@@ -1750,8 +1843,11 @@ namespace RoyalD.Web.Services
             string? userAllowedRegion = null,
             string? userAllowedProvinces = null,
             bool isRestricted = false,
-            string? userAllowedDistricts = null)
+            string? userAllowedDistricts = null,
+            string? month25 = null)
         {
+            var availableMonths25 = BuildMonth25Options();
+            var (effStartDate, effEndDate, selectedM25) = ResolveMonth25Dates(month25, startDate, endDate, availableMonths25);
             var areaScope = RegionHelper.ResolveAreaFilter(isRestricted, userAllowedRegion, userAllowedProvinces, region, province);
 
             var allDbReps = _cache != null
@@ -1764,8 +1860,10 @@ namespace RoyalD.Web.Services
                 MonthKeys = StandardMonthsMap.Keys.ToList(),
                 Months = StandardMonthsMap.Values.ToList(),
                 SelectedMonth = selectedMonth ?? "",
-                StartDate = startDate,
-                EndDate = endDate,
+                SelectedMonth25 = selectedM25,
+                AvailableMonths25 = availableMonths25,
+                StartDate = effStartDate,
+                EndDate = effEndDate,
                 Credit = credit,
                 SelectedRegion = areaScope.SelectedRegion,
                 SelectedProvince = areaScope.SelectedProvince,
@@ -1809,21 +1907,21 @@ namespace RoyalD.Web.Services
 
             itemQuery = ModernTradeScopeHelper.ApplySalesBillItemScope(itemQuery, username, filterReps);
 
-            if (startDate.HasValue)
+            if (effStartDate.HasValue)
             {
-                var sDate = startDate.Value.Date;
+                var sDate = effStartDate.Value.Date;
                 itemQuery = itemQuery.Where(i => i.SalesBill.BillDate >= sDate);
             }
-            if (endDate.HasValue)
+            if (effEndDate.HasValue)
             {
-                var eDate = endDate.Value.Date.AddDays(1).AddTicks(-1);
+                var eDate = effEndDate.Value.Date.AddDays(1).AddTicks(-1);
                 itemQuery = itemQuery.Where(i => i.SalesBill.BillDate <= eDate);
             }
             if (credit.HasValue)
             {
                 itemQuery = itemQuery.Where(i => i.SalesBill.Credit == credit.Value);
             }
-            if (!startDate.HasValue && !endDate.HasValue && !string.IsNullOrEmpty(selectedMonth))
+            if (!effStartDate.HasValue && !effEndDate.HasValue && !string.IsNullOrEmpty(selectedMonth))
             {
                 if (DateTime.TryParse(selectedMonth + "-01", out var mDate))
                 {
@@ -1839,54 +1937,13 @@ namespace RoyalD.Web.Services
             }
             
             // Apply new search filters
-            if (!string.IsNullOrWhiteSpace(searchCustomerCode))
-            {
-                var codes = searchCustomerCode
-                    .Split(new[] { ',', ';', ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-
-                if (codes.Count == 1)
-                {
-                    var code = codes[0];
-                    itemQuery = itemQuery.Where(i => EF.Functions.ILike(i.SalesBill.CustomerCode ?? "", "%" + code + "%"));
-                }
-                else if (codes.Count > 1)
-                {
-                    var param = System.Linq.Expressions.Expression.Parameter(typeof(SalesBillItem), "i");
-                    var salesBillProp = System.Linq.Expressions.Expression.Property(param, nameof(SalesBillItem.SalesBill));
-                    var custCodeProp = System.Linq.Expressions.Expression.Property(salesBillProp, nameof(SalesBill.CustomerCode));
-                    var coalesced = System.Linq.Expressions.Expression.Coalesce(custCodeProp, System.Linq.Expressions.Expression.Constant(""));
-                    var efFunctions = System.Linq.Expressions.Expression.Constant(EF.Functions);
-                    var ilikeMethod = typeof(NpgsqlDbFunctionsExtensions).GetMethod(
-                        nameof(NpgsqlDbFunctionsExtensions.ILike),
-                        new[] { typeof(DbFunctions), typeof(string), typeof(string) });
-
-                    System.Linq.Expressions.Expression? body = null;
-                    foreach (var c in codes)
-                    {
-                        var call = ilikeMethod != null
-                            ? System.Linq.Expressions.Expression.Call(ilikeMethod, efFunctions, coalesced, System.Linq.Expressions.Expression.Constant("%" + c + "%"))
-                            : System.Linq.Expressions.Expression.Call(coalesced, typeof(string).GetMethod(nameof(string.Contains), new[] { typeof(string) })!, System.Linq.Expressions.Expression.Constant(c));
-                        body = body == null ? call : System.Linq.Expressions.Expression.OrElse(body, call);
-                    }
-                    if (body != null)
-                    {
-                        var lambda = System.Linq.Expressions.Expression.Lambda<Func<SalesBillItem, bool>>(body, param);
-                        itemQuery = itemQuery.Where(lambda);
-                    }
-                }
-            }
+            itemQuery = ApplyMultiPatternILikeFilter(itemQuery, searchCustomerCode, isProductCode: false);
             if (!string.IsNullOrWhiteSpace(searchCustomerName))
             {
                 var name = searchCustomerName.Trim();
                 itemQuery = itemQuery.Where(i => EF.Functions.ILike(i.SalesBill.CustomerName ?? "", "%" + name + "%"));
             }
-            if (!string.IsNullOrWhiteSpace(searchProductCode))
-            {
-                var pcode = searchProductCode.Trim();
-                itemQuery = itemQuery.Where(i => EF.Functions.ILike(i.ProductCode ?? "", "%" + pcode + "%"));
-            }
+            itemQuery = ApplyMultiPatternILikeFilter(itemQuery, searchProductCode, isProductCode: true);
 
             var allItems = await itemQuery.AsNoTracking().Select(i => new {
                 CustomerId = i.SalesBill.CustomerCode ?? "",
@@ -1963,6 +2020,8 @@ namespace RoyalD.Web.Services
         public string? SearchQuery { get; set; }
         public string? SelectedRep { get; set; }
         public string? SelectedMonth { get; set; }
+        public string SelectedMonth25 { get; set; } = "";
+        public List<Month25Option> AvailableMonths25 { get; set; } = new();
         public DateTime? SelectedDate { get; set; }
         public DateTime? StartDate { get; set; }
         public DateTime? EndDate { get; set; }
@@ -2019,6 +2078,8 @@ namespace RoyalD.Web.Services
         public List<string> MonthKeys { get; set; } = new();
         public List<string> SalesReps { get; set; } = new();
         public string SelectedMonth { get; set; } = "";
+        public string SelectedMonth25 { get; set; } = "";
+        public List<Month25Option> AvailableMonths25 { get; set; } = new();
         public string SelectedSalesRep { get; set; } = "";
         public DateTime? StartDate { get; set; }
         public DateTime? EndDate { get; set; }

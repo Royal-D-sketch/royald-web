@@ -35,7 +35,8 @@ namespace RoyalD.Web.Services
         {
             if (string.IsNullOrWhiteSpace(s)) return false;
             var t = s.Trim();
-            return System.Text.RegularExpressions.Regex.IsMatch(t, @"^[\d\.]+$");
+            if (t.StartsWith("#") && t.EndsWith("#")) return true;
+            return System.Text.RegularExpressions.Regex.IsMatch(t, @"^[#\d\.\-\s]+$");
         }
 
         /// <summary>
@@ -44,7 +45,7 @@ namespace RoyalD.Web.Services
         /// </summary>
         public static async Task<List<string>> GetAllKnownSalesRepsAsync(AppDbContext db, IMemoryCache cache)
         {
-            return await cache.GetOrCreateAsync("all_known_sales_reps_v1", async entry =>
+            return await cache.GetOrCreateAsync("all_known_sales_reps_v2", async entry =>
             {
                 entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10);
 
@@ -225,26 +226,37 @@ namespace RoyalD.Web.Services
 
             if (!string.IsNullOrWhiteSpace(requestedSalesRep))
             {
-                var reqTrim = requestedSalesRep.Trim();
-                if (reqTrim == "ธัญลักษณ์" || reqTrim == "ธัญญลักษณ์" || reqTrim == "ธัญญ์ลัษณ์")
-                {
-                    reqTrim = "ธัญญ์ลักษณ์";
-                }
+                var reqParts = requestedSalesRep
+                    .Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Where(p => !string.IsNullOrEmpty(p))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
 
-                // If user selected or entered a code (e.g. 121.1), map to actual rep names
-                List<string>? targetNames = null;
-                if (CodeToNamesMap.TryGetValue(reqTrim, out var codeMapped))
+                var targetNames = new List<string>();
+                foreach (var rawPart in reqParts)
                 {
-                    targetNames = codeMapped;
-                }
-                else if (!IsCode(reqTrim))
-                {
-                    targetNames = new List<string> { reqTrim };
+                    var reqTrim = rawPart;
+                    if (reqTrim == "ธัญลักษณ์" || reqTrim == "ธัญญลักษณ์" || reqTrim == "ธัญญ์ลัษณ์")
+                    {
+                        reqTrim = "ธัญญ์ลักษณ์";
+                    }
+
+                    if (CodeToNamesMap.TryGetValue(reqTrim, out var codeMapped))
+                    {
+                        foreach (var m in codeMapped)
+                            if (!targetNames.Contains(m, StringComparer.OrdinalIgnoreCase))
+                                targetNames.Add(m);
+                    }
+                    else if (!IsCode(reqTrim))
+                    {
+                        if (!targetNames.Contains(reqTrim, StringComparer.OrdinalIgnoreCase))
+                            targetNames.Add(reqTrim);
+                    }
                 }
 
                 if (isRestrictedWithAssigned)
                 {
-                    if (targetNames != null)
+                    if (targetNames.Count > 0)
                     {
                         var matchedFromAssigned = assignedReps.Where(r => 
                             targetNames.Any(tn => 
@@ -255,7 +267,7 @@ namespace RoyalD.Web.Services
 
                         if (matchedFromAssigned.Count > 0)
                         {
-                            return (matchedFromAssigned, matchedFromAssigned.First(), hasMultipleAssigned);
+                            return (matchedFromAssigned, string.Join(",", matchedFromAssigned), hasMultipleAssigned);
                         }
                     }
 
@@ -265,9 +277,9 @@ namespace RoyalD.Web.Services
                 else
                 {
                     // Not restricted or has no assigned reps
-                    if (targetNames != null && targetNames.Count > 0)
+                    if (targetNames.Count > 0)
                     {
-                        return (targetNames, targetNames.First(), false);
+                        return (targetNames, string.Join(",", targetNames), false);
                     }
                     return (null, "", false);
                 }

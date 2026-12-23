@@ -64,16 +64,21 @@
         <div class="card-body p-3">
             <form method="get" action="/SalesReport/ProductGroupSales" id="filterForm">
                 <div class="row g-2 align-items-end mb-2">
-                    <!-- Sales Rep Dropdown -->
+                    <!-- Sales Rep Dropdown (Multi-Select) -->
                     <div class="col-md-3">
                         <label class="form-label small fw-bold text-dark mb-1">
-                            <i class="bi bi-person me-1"></i>ผู้แทนขาย (Sales Rep)
+                            <i class="bi bi-person me-1"></i>ผู้แทนขาย (เลือกได้หลายคน)
                         </label>
-                        <select name="salesRep" class="form-select form-select-sm select2-searchable">
-                            <option value="">@(Model.IsRestrictedRep ? "-- ทุกผู้แทนที่รับผิดชอบ --" : "-- ผู้แทนขายทุกคน (ภาพรวม) --")</option>
+                        @{
+                            var selectedPgReps = (Model.SelectedSalesRep ?? "")
+                                .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                                .Select(s => s.Trim())
+                                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                        }
+                        <select name="salesRep" class="form-select form-select-sm select2-multi" multiple="multiple" data-placeholder="@(Model.IsRestrictedRep ? "-- ทุกผู้แทนที่รับผิดชอบ --" : "-- ผู้แทนขายทุกคน (ภาพรวม) --")">
                             @foreach (var rep in Model.SalesReps)
                             {
-                                <option value="@rep" selected="@(rep == Model.SelectedSalesRep ? "selected" : null)">@rep</option>
+                                <option value="@rep" selected="@(selectedPgReps.Contains(rep) ? "selected" : null)">@rep</option>
                             }
                         </select>
                     </div>
