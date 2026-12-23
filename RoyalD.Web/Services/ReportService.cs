@@ -655,10 +655,7 @@ namespace RoyalD.Web.Services
                 isRestrictedRep, userSalesRepCode, selectedRep, allReps);
 
             var billQuery = _db.SalesBills.AsNoTracking().Where(b => !b.IsCancelled).AsQueryable();
-            if (filterReps != null && filterReps.Count > 0)
-            {
-                billQuery = billQuery.Where(b => filterReps.Contains(b.SalesRep));
-            }
+            billQuery = ModernTradeScopeHelper.ApplySalesBillScope(billQuery, username, filterReps);
             if (startDate.HasValue)
             {
                 var sDate = startDate.Value.Date;
@@ -1276,10 +1273,7 @@ namespace RoyalD.Web.Services
             vm.AllReps = assignedReps;
             vm.SelectedRep = selectedRepForUi ?? "";
 
-            if (filterReps != null && filterReps.Count > 0)
-            {
-                query = query.Where(i => filterReps.Contains(i.SalesBill.SalesRep));
-            }
+            query = ModernTradeScopeHelper.ApplySalesBillItemScope(query, username, filterReps);
 
             if (startDate.HasValue)
             {

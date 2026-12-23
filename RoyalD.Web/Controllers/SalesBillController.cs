@@ -222,10 +222,7 @@ namespace RoyalD.Web.Controllers
             var (filterReps, selectedRepForUi, hasMultipleAssigned) = SalesRepHelper.ResolveFilter(
                 isRestricted, currentUser?.SalesRepCode, salesRep, allDbReps);
 
-            if (filterReps != null && filterReps.Count > 0)
-            {
-                q = q.Where(b => filterReps.Contains(b.SalesRep));
-            }
+            q = ModernTradeScopeHelper.ApplySalesBillScope(q, User.Identity?.Name, filterReps);
 
             if (!string.IsNullOrEmpty(search))
                 q = ApplySearchFilter(q, search);
@@ -797,10 +794,7 @@ namespace RoyalD.Web.Controllers
             var (filterReps, _, _) = SalesRepHelper.ResolveFilter(
                 isRestricted, currentUser?.SalesRepCode, null, allDbReps);
 
-            if (filterReps != null && filterReps.Count > 0)
-            {
-                q = q.Where(b => filterReps.Contains(b.SalesRep));
-            }
+            q = ModernTradeScopeHelper.ApplySalesBillScope(q, User.Identity?.Name, filterReps);
 
             if (!string.IsNullOrWhiteSpace(salesRep))
             {

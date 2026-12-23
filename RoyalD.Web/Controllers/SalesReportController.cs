@@ -1155,10 +1155,7 @@ namespace RoyalD.Web.Controllers
                 billsQuery = billsQuery.Where(b => distVariants.Contains(b.District) || b.District.Contains(district));
             }
 
-            if (filterReps != null && filterReps.Any())
-            {
-                billsQuery = billsQuery.Where(b => filterReps.Contains(b.SalesRep));
-            }
+            billsQuery = ModernTradeScopeHelper.ApplySalesBillScope(billsQuery, User.Identity?.Name, filterReps);
 
             var billList = await billsQuery.Select(b => new { b.BillNo, b.SalesRep, b.BillDate, b.TotalAmount }).ToListAsync();
             var billTotalMap = billList
