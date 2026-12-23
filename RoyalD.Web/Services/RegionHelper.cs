@@ -1118,6 +1118,59 @@ namespace RoyalD.Web.Services
             return q;
         }
 
+        public static QuickAreaFilterState GetQuickAreaFilterState(
+            bool hasRegionRestriction,
+            bool hasProvinceRestriction,
+            IEnumerable<string>? availableRegions)
+        {
+            if (!hasRegionRestriction && !hasProvinceRestriction)
+            {
+                return new QuickAreaFilterState
+                {
+                    ShowQuickFilterBar = true,
+                    AllowOnline = true,
+                    AllowBkkVicinity = true,
+                    AllowUpcountry = true,
+                    AllowModernTrade = true
+                };
+            }
+
+            if (hasProvinceRestriction && !hasRegionRestriction)
+            {
+                return new QuickAreaFilterState { ShowQuickFilterBar = false };
+            }
+
+            var regs = (availableRegions ?? Enumerable.Empty<string>())
+                .Select(r => (r ?? "").Trim())
+                .Where(r => !string.IsNullOrEmpty(r))
+                .ToList();
+
+            bool allowOnline = regs.Any(r => r == "ออนไลน์" || r == "บิลขายออนไลน์" || string.Equals(r, "online", StringComparison.OrdinalIgnoreCase));
+            bool allowBkk = regs.Any(r => r == "กรุงเทพ, นนทบุรี, สมุทรปราการ" || r == "กรุงเทพ,นนทบุรี,สมุทรปราการ" || r == "กรุงเทพฯ และปริมณฑล" || r == "กรุงเทพและปริมณฑล" || string.Equals(r, "bkk", StringComparison.OrdinalIgnoreCase));
+            bool allowUpcountry = regs.Any(r => r == "ต่างจังหวัด" || r == "ต่างจังหวัด (ทุกภาค)" || string.Equals(r, "upcountry", StringComparison.OrdinalIgnoreCase));
+            bool allowModernTrade = regs.Any(r => r == "โมเดิร์นเทรด" || string.Equals(r, "moderntrade", StringComparison.OrdinalIgnoreCase));
+
+            int allowedCount = (allowOnline ? 1 : 0) + (allowBkk ? 1 : 0) + (allowUpcountry ? 1 : 0) + (allowModernTrade ? 1 : 0);
+
+            return new QuickAreaFilterState
+            {
+                ShowQuickFilterBar = allowedCount >= 2,
+                AllowOnline = allowOnline,
+                AllowBkkVicinity = allowBkk,
+                AllowUpcountry = allowUpcountry,
+                AllowModernTrade = allowModernTrade
+            };
+        }
+
+    }
+
+    public class QuickAreaFilterState
+    {
+        public bool ShowQuickFilterBar { get; set; }
+        public bool AllowOnline { get; set; }
+        public bool AllowBkkVicinity { get; set; }
+        public bool AllowUpcountry { get; set; }
+        public bool AllowModernTrade { get; set; }
     }
 
     public class AreaFilterResult

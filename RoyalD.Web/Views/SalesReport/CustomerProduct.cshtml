@@ -281,37 +281,58 @@
                 </a>
             </div>
             <input type="hidden" name="region" id="region-input" value="@Model.SelectedRegion" />
-            <div class="col-12 pt-2 mt-2 border-top border-success border-opacity-25 d-flex flex-wrap align-items-center gap-2">
-                <span class="small fw-bold text-secondary me-1"><i class="bi bi-funnel-fill text-success"></i> กรองพื้นที่ด่วน:</span>
-                @{
-                    var cpRegs = (Model.SelectedRegion ?? "")
-                        .Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
-                        .Select(r => r.Trim())
-                        .ToList();
-                    bool cpOnline = cpRegs.Any(r => r == "ออนไลน์" || r == "บิลขายออนไลน์" || string.Equals(r, "online", StringComparison.OrdinalIgnoreCase));
-                    bool cpBkk = cpRegs.Any(r => r == "กรุงเทพ, นนทบุรี, สมุทรปราการ" || r == "กรุงเทพ,นนทบุรี,สมุทรปราการ" || r == "กรุงเทพฯ และปริมณฑล" || r == "กรุงเทพและปริมณฑล" || string.Equals(r, "bkk", StringComparison.OrdinalIgnoreCase));
-                    bool cpUpc = cpRegs.Any(r => r == "ต่างจังหวัด" || r == "ต่างจังหวัด (ทุกภาค)" || string.Equals(r, "upcountry", StringComparison.OrdinalIgnoreCase));
-                    bool cpMt = cpRegs.Any(r => r == "โมเดิร์นเทรด" || string.Equals(r, "moderntrade", StringComparison.OrdinalIgnoreCase));
-                    int cpCount = (cpOnline ? 1 : 0) + (cpBkk ? 1 : 0) + (cpUpc ? 1 : 0) + (cpMt ? 1 : 0);
-                    bool cpAll = cpCount == 0 || cpCount == 4;
-                }
-                <button type="button" onclick="toggleCustProdArea('')" class="btn btn-sm rounded-pill px-3 fw-bold @(cpAll ? "btn-success shadow-sm" : "btn-outline-secondary bg-white")">
-                    🌐 ทั้งหมด
-                </button>
-                <button type="button" onclick="toggleCustProdArea('ออนไลน์')" class="btn btn-sm rounded-pill px-3 fw-bold @(cpOnline ? "btn-dark shadow-sm border-2 border-dark" : "btn-outline-dark bg-white")">
-                    @(cpOnline ? "✓ " : "")🛒 ออนไลน์ (บริษัท* และ บริษัทT)
-                </button>
-                <button type="button" onclick="toggleCustProdArea('กรุงเทพ, นนทบุรี, สมุทรปราการ')" class="btn btn-sm rounded-pill px-3 fw-bold @(cpBkk ? "btn-info text-dark shadow-sm border-2 border-primary" : "btn-outline-info text-dark bg-white")">
-                    @(cpBkk ? "✓ " : "")🏙️ กรุงเทพ,นนทบุรี,สมุทรปราการ
-                </button>
-                <button type="button" onclick="toggleCustProdArea('ต่างจังหวัด')" class="btn btn-sm rounded-pill px-3 fw-bold @(cpUpc ? "btn-primary shadow-sm border-2 border-primary" : "btn-outline-primary bg-white")">
-                    @(cpUpc ? "✓ " : "")🚚 ต่างจังหวัด
-                </button>
-                <button type="button" onclick="toggleCustProdArea('โมเดิร์นเทรด')" class="btn btn-sm rounded-pill px-3 fw-bold @(cpMt ? "btn-warning text-dark shadow-sm border-2 border-dark" : "btn-outline-warning text-dark bg-white")">
-                    @(cpMt ? "✓ " : "")🏢 Modern Trade
-                </button>
-                <small class="text-muted ms-auto d-none d-md-inline" style="font-size:0.8rem;"><i class="bi bi-info-circle me-1"></i>สามารถกดเลือกหลายปุ่มพร้อมกันได้</small>
-            </div>
+            @{
+                var cpQuickArea = RoyalD.Web.Services.RegionHelper.GetQuickAreaFilterState(
+                    Model.HasRegionRestriction,
+                    Model.HasProvinceRestriction,
+                    Model.AvailableRegions);
+            }
+            @if (cpQuickArea.ShowQuickFilterBar)
+            {
+                <div class="col-12 pt-2 mt-2 border-top border-success border-opacity-25 d-flex flex-wrap align-items-center gap-2">
+                    <span class="small fw-bold text-secondary me-1"><i class="bi bi-funnel-fill text-success"></i> กรองพื้นที่ด่วน:</span>
+                    @{
+                        var cpRegs = (Model.SelectedRegion ?? "")
+                            .Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
+                            .Select(r => r.Trim())
+                            .ToList();
+                        bool cpOnline = cpRegs.Any(r => r == "ออนไลน์" || r == "บิลขายออนไลน์" || string.Equals(r, "online", StringComparison.OrdinalIgnoreCase));
+                        bool cpBkk = cpRegs.Any(r => r == "กรุงเทพ, นนทบุรี, สมุทรปราการ" || r == "กรุงเทพ,นนทบุรี,สมุทรปราการ" || r == "กรุงเทพฯ และปริมณฑล" || r == "กรุงเทพและปริมณฑล" || string.Equals(r, "bkk", StringComparison.OrdinalIgnoreCase));
+                        bool cpUpc = cpRegs.Any(r => r == "ต่างจังหวัด" || r == "ต่างจังหวัด (ทุกภาค)" || string.Equals(r, "upcountry", StringComparison.OrdinalIgnoreCase));
+                        bool cpMt = cpRegs.Any(r => r == "โมเดิร์นเทรด" || string.Equals(r, "moderntrade", StringComparison.OrdinalIgnoreCase));
+                        int cpCount = (cpOnline ? 1 : 0) + (cpBkk ? 1 : 0) + (cpUpc ? 1 : 0) + (cpMt ? 1 : 0);
+                        bool cpAll = cpCount == 0 || cpCount == 4;
+                    }
+                    <button type="button" onclick="toggleCustProdArea('')" class="btn btn-sm rounded-pill px-3 fw-bold @(cpAll ? "btn-success shadow-sm" : "btn-outline-secondary bg-white")">
+                        🌐 ทั้งหมด
+                    </button>
+                    @if (cpQuickArea.AllowOnline)
+                    {
+                        <button type="button" onclick="toggleCustProdArea('ออนไลน์')" class="btn btn-sm rounded-pill px-3 fw-bold @(cpOnline ? "btn-dark shadow-sm border-2 border-dark" : "btn-outline-dark bg-white")">
+                            @(cpOnline ? "✓ " : "")🛒 ออนไลน์ (บริษัท* และ บริษัทT)
+                        </button>
+                    }
+                    @if (cpQuickArea.AllowBkkVicinity)
+                    {
+                        <button type="button" onclick="toggleCustProdArea('กรุงเทพ, นนทบุรี, สมุทรปราการ')" class="btn btn-sm rounded-pill px-3 fw-bold @(cpBkk ? "btn-info text-dark shadow-sm border-2 border-primary" : "btn-outline-info text-dark bg-white")">
+                            @(cpBkk ? "✓ " : "")🏙️ กรุงเทพ,นนทบุรี,สมุทรปราการ
+                        </button>
+                    }
+                    @if (cpQuickArea.AllowUpcountry)
+                    {
+                        <button type="button" onclick="toggleCustProdArea('ต่างจังหวัด')" class="btn btn-sm rounded-pill px-3 fw-bold @(cpUpc ? "btn-primary shadow-sm border-2 border-primary" : "btn-outline-primary bg-white")">
+                            @(cpUpc ? "✓ " : "")🚚 ต่างจังหวัด
+                        </button>
+                    }
+                    @if (cpQuickArea.AllowModernTrade)
+                    {
+                        <button type="button" onclick="toggleCustProdArea('โมเดิร์นเทรด')" class="btn btn-sm rounded-pill px-3 fw-bold @(cpMt ? "btn-warning text-dark shadow-sm border-2 border-dark" : "btn-outline-warning text-dark bg-white")">
+                            @(cpMt ? "✓ " : "")🏢 Modern Trade
+                        </button>
+                    }
+                    <small class="text-muted ms-auto d-none d-md-inline" style="font-size:0.8rem;"><i class="bi bi-info-circle me-1"></i>สามารถกดเลือกหลายปุ่มพร้อมกันได้</small>
+                </div>
+            }
         </form>
     </div>
 </div>

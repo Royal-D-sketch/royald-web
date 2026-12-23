@@ -74,34 +74,55 @@
                     <i class="bi bi-x-lg"></i>
                 </a>
             </div>
-            <div class="col-12 pt-2 mt-2 border-top border-info border-opacity-25 d-flex flex-wrap align-items-center gap-2">
-                <span class="small fw-bold text-secondary me-1"><i class="bi bi-funnel-fill text-primary"></i> กรองพื้นที่ด่วน:</span>
-                @{
-                    string rawReg = Model.Region ?? "";
-                    var curRegs = rawReg.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).ToList();
-                    bool isAllArea = curRegs.Count == 0;
-                    bool isOnline = curRegs.Any(r => r == "ออนไลน์" || r == "บิลขายออนไลน์");
-                    bool isBkkVicinity = curRegs.Any(r => r == "กรุงเทพ, นนทบุรี, สมุทรปราการ" || r == "กรุงเทพ,นนทบุรี,สมุทรปราการ" || r == "กรุงเทพฯ และปริมณฑล");
-                    bool isUpcountry = curRegs.Any(r => r == "ต่างจังหวัด");
-                    bool isModernTrade = curRegs.Any(r => r == "โมเดิร์นเทรด");
-                }
-                <button type="button" onclick="toggleAreaGroup('')" class="btn btn-sm rounded-pill px-3 fw-bold @(isAllArea ? "btn-primary shadow-sm" : "btn-outline-secondary bg-white")" title="แสดงบิลทุกพื้นที่">
-                    🌐 บิลขายทั้งหมด
-                </button>
-                <button type="button" onclick="toggleAreaGroup('ออนไลน์')" class="btn btn-sm rounded-pill px-3 fw-bold @(isOnline ? "btn-dark shadow-sm border-2 border-dark" : "btn-outline-dark bg-white")" title="คลิกเพื่อเลือก/ยกเลิก (เลือกหลายอันได้)">
-                    @(isOnline ? "✓ " : "")🛒 บิลขายออนไลน์ (บริษัท* และ บริษัทT)
-                </button>
-                <button type="button" onclick="toggleAreaGroup('กรุงเทพ, นนทบุรี, สมุทรปราการ')" class="btn btn-sm rounded-pill px-3 fw-bold @(isBkkVicinity ? "btn-info text-dark shadow-sm border-2 border-info" : "btn-outline-info text-dark bg-white")" title="คลิกเพื่อเลือก/ยกเลิก (เลือกหลายอันได้)">
-                    @(isBkkVicinity ? "✓ " : "")🏙️ บิลขายกรุงเทพ,นนทบุรี,สมุทรปราการ
-                </button>
-                <button type="button" onclick="toggleAreaGroup('ต่างจังหวัด')" class="btn btn-sm rounded-pill px-3 fw-bold @(isUpcountry ? "btn-success shadow-sm border-2 border-success" : "btn-outline-success bg-white")" title="คลิกเพื่อเลือก/ยกเลิก (เลือกหลายอันได้)">
-                    @(isUpcountry ? "✓ " : "")🚚 บิลขายต่างจังหวัด
-                </button>
-                <button type="button" onclick="toggleAreaGroup('โมเดิร์นเทรด')" class="btn btn-sm rounded-pill px-3 fw-bold @(isModernTrade ? "btn-warning text-dark shadow-sm border-2 border-dark" : "btn-outline-warning text-dark bg-white")" title="คลิกเพื่อเลือก/ยกเลิก (เลือกหลายอันได้)">
-                    @(isModernTrade ? "✓ " : "")🏢 บิลขายModern Trade
-                </button>
-                <small class="text-muted ms-auto d-none d-md-inline" style="font-size:0.8rem;"><i class="bi bi-info-circle me-1"></i>สามารถกดเลือกหลายพื้นที่พร้อมกันได้ เช่น โมเดิร์นเทรด + ต่างจังหวัด</small>
-            </div>
+            @{
+                var osQuickArea = RoyalD.Web.Services.RegionHelper.GetQuickAreaFilterState(
+                    ViewBag.HasRegionRestriction == true,
+                    ViewBag.HasProvinceRestriction == true,
+                    ViewBag.Regions as IEnumerable<string>);
+            }
+            @if (osQuickArea.ShowQuickFilterBar)
+            {
+                <div class="col-12 pt-2 mt-2 border-top border-info border-opacity-25 d-flex flex-wrap align-items-center gap-2">
+                    <span class="small fw-bold text-secondary me-1"><i class="bi bi-funnel-fill text-primary"></i> กรองพื้นที่ด่วน:</span>
+                    @{
+                        string rawReg = Model.Region ?? "";
+                        var curRegs = rawReg.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).ToList();
+                        bool isAllArea = curRegs.Count == 0;
+                        bool isOnline = curRegs.Any(r => r == "ออนไลน์" || r == "บิลขายออนไลน์");
+                        bool isBkkVicinity = curRegs.Any(r => r == "กรุงเทพ, นนทบุรี, สมุทรปราการ" || r == "กรุงเทพ,นนทบุรี,สมุทรปราการ" || r == "กรุงเทพฯ และปริมณฑล");
+                        bool isUpcountry = curRegs.Any(r => r == "ต่างจังหวัด");
+                        bool isModernTrade = curRegs.Any(r => r == "โมเดิร์นเทรด");
+                    }
+                    <button type="button" onclick="toggleAreaGroup('')" class="btn btn-sm rounded-pill px-3 fw-bold @(isAllArea ? "btn-primary shadow-sm" : "btn-outline-secondary bg-white")" title="แสดงบิลทุกพื้นที่">
+                        🌐 บิลขายทั้งหมด
+                    </button>
+                    @if (osQuickArea.AllowOnline)
+                    {
+                        <button type="button" onclick="toggleAreaGroup('ออนไลน์')" class="btn btn-sm rounded-pill px-3 fw-bold @(isOnline ? "btn-dark shadow-sm border-2 border-dark" : "btn-outline-dark bg-white")" title="คลิกเพื่อเลือก/ยกเลิก (เลือกหลายอันได้)">
+                            @(isOnline ? "✓ " : "")🛒 บิลขายออนไลน์ (บริษัท* และ บริษัทT)
+                        </button>
+                    }
+                    @if (osQuickArea.AllowBkkVicinity)
+                    {
+                        <button type="button" onclick="toggleAreaGroup('กรุงเทพ, นนทบุรี, สมุทรปราการ')" class="btn btn-sm rounded-pill px-3 fw-bold @(isBkkVicinity ? "btn-info text-dark shadow-sm border-2 border-info" : "btn-outline-info text-dark bg-white")" title="คลิกเพื่อเลือก/ยกเลิก (เลือกหลายอันได้)">
+                            @(isBkkVicinity ? "✓ " : "")🏙️ บิลขายกรุงเทพ,นนทบุรี,สมุทรปราการ
+                        </button>
+                    }
+                    @if (osQuickArea.AllowUpcountry)
+                    {
+                        <button type="button" onclick="toggleAreaGroup('ต่างจังหวัด')" class="btn btn-sm rounded-pill px-3 fw-bold @(isUpcountry ? "btn-success shadow-sm border-2 border-success" : "btn-outline-success bg-white")" title="คลิกเพื่อเลือก/ยกเลิก (เลือกหลายอันได้)">
+                            @(isUpcountry ? "✓ " : "")🚚 บิลขายต่างจังหวัด
+                        </button>
+                    }
+                    @if (osQuickArea.AllowModernTrade)
+                    {
+                        <button type="button" onclick="toggleAreaGroup('โมเดิร์นเทรด')" class="btn btn-sm rounded-pill px-3 fw-bold @(isModernTrade ? "btn-warning text-dark shadow-sm border-2 border-dark" : "btn-outline-warning text-dark bg-white")" title="คลิกเพื่อเลือก/ยกเลิก (เลือกหลายอันได้)">
+                            @(isModernTrade ? "✓ " : "")🏢 บิลขายModern Trade
+                        </button>
+                    }
+                    <small class="text-muted ms-auto d-none d-md-inline" style="font-size:0.8rem;"><i class="bi bi-info-circle me-1"></i>สามารถกดเลือกหลายพื้นที่พร้อมกันได้ เช่น โมเดิร์นเทรด + ต่างจังหวัด</small>
+                </div>
+            }
         </form>
     </div>
 </div>

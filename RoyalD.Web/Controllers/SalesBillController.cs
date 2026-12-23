@@ -882,6 +882,16 @@ namespace RoyalD.Web.Controllers
 
             ViewBag.CanExport = DebtStatusPermissionHelper.CanExportWithoutWatermark(currentUser);
             ViewBag.MenuTitle = DebtStatusPermissionHelper.GetOrderSummaryMenuTitle(User);
+            bool isOrderRestricted = currentUser != null && currentUser.Role != "admin";
+            var orderAreaScope = RegionHelper.ResolveAreaFilter(
+                isOrderRestricted,
+                isOrderRestricted ? currentUser?.AllowedRegion : null,
+                isOrderRestricted ? currentUser?.AllowedProvinces : null,
+                region,
+                null);
+            ViewBag.Regions = orderAreaScope.AvailableRegions;
+            ViewBag.HasRegionRestriction = orderAreaScope.HasRegionRestriction;
+            ViewBag.HasProvinceRestriction = orderAreaScope.HasProvinceRestriction;
 
             var vm = new OrderSummaryViewModel
             {
